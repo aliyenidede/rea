@@ -35,14 +35,17 @@
  *                           scaffold dir deleted/replaced between the
  *                           existence check and the stat (a TOCTOU race) is
  *                           treated as missing rather than throwing.
- *   4. shims intact      - for each manifest shimRegions[] entry, each
- *                           entry (a markdown shim — CLAUDE.md or AGENTS.md) still contains both managed markers,
- *                           correctly ordered (start strictly before end —
- *                           a reversed pair is not treated as intact), and —
+ *   4. shims intact      - each manifest shimRegions[] entry whose marker is
+ *                           `readev-tools` (a markdown shim: CLAUDE.md or
+ *                           AGENTS.md) still contains both managed markers,
+ *                           correctly ordered (start strictly before end — a
+ *                           reversed pair is not treated as intact), and —
  *                           only when its managed body is a single line (a
  *                           pointer shim like CLAUDE.md, never AGENTS.md's
  *                           own multi-line body) — that line is
- *                           `@AGENTS.md`. A malformed
+ *                           `@AGENTS.md`. An entry with any other marker is a
+ *                           retired shim region from an older install: it is
+ *                           skipped with a non-failing note. A malformed
  *                           shimRegions[] entry (not an object, or missing a
  *                           string file/marker) is reported as its own
  *                           problem line rather than throwing.
@@ -247,9 +250,10 @@ function checkMarkdownShimRegion(targetRoot, relFile) {
 }
 
 /**
- * Checks every manifest shimRegions[] entry, branching per-entry on its
- * recorded `marker` value (never on the filename). Returns {status, detail}
- * for the single 'shims intact' check.
+ * Checks every manifest shimRegions[] entry recorded with the `readev-tools`
+ * marker as a markdown marker-block shim. Entries with any other marker are
+ * retired regions from an older install: skipped, with a non-failing note.
+ * Returns {status, detail} for the single 'shims intact' check.
  */
 function checkShimsIntact(targetRoot, shimRegions) {
   if (shimRegions.length === 0) {
@@ -257,6 +261,8 @@ function checkShimsIntact(targetRoot, shimRegions) {
   }
 
   const problems = [];
+  const notes = [];
+  let checked = 0;
   for (const region of shimRegions) {
     // Defend against a poisoned manifest (e.g. shimRegions: [null], or an
     // entry missing its file/marker string) — never let a malformed entry
@@ -273,8 +279,14 @@ function checkShimsIntact(targetRoot, shimRegions) {
       continue;
     }
 
-    // Every recorded region is a markdown marker-block shim (CLAUDE.md /
-    // AGENTS.md).
+    // Only `readev-tools` regions are markdown marker-block shims
+    // (CLAUDE.md / AGENTS.md); anything else is retired and ignored.
+    if (region.marker !== 'readev-tools') {
+      notes.push(`${region.file}: retired shim region, ignored — re-run setup to drop it`);
+      continue;
+    }
+
+    checked += 1;
     const problem = checkMarkdownShimRegion(targetRoot, region.file);
     if (problem) {
       problems.push(problem);
@@ -284,7 +296,8 @@ function checkShimsIntact(targetRoot, shimRegions) {
   if (problems.length > 0) {
     return { status: 'fail', detail: `shim problem(s):\n- ${problems.join('\n- ')}` };
   }
-  return { status: 'pass', detail: `${shimRegions.length} shim region(s) intact` };
+  const detail = `${checked} shim region(s) intact`;
+  return { status: 'pass', detail: notes.length > 0 ? `${detail}\n- ${notes.join('\n- ')}` : detail };
 }
 
 /**

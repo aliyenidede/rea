@@ -548,3 +548,26 @@ test('verify(): writes nothing -- a healthy fixture tree is byte-identical after
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// A manifest written by an older installer may still record a retired shim
+// region (a non-`readev-tools` marker). verify must ignore it, not fail a
+// healthy install.
+// ---------------------------------------------------------------------------
+
+test('verify(): a retired shim region (non-readev-tools marker) is skipped, not failed', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    const loadedManifest = manifest.load(targetRoot);
+    loadedManifest.shimRegions.push({ file: '.retired/settings.json', marker: 'retired.marker' });
+    manifest.save(targetRoot, loadedManifest);
+
+    const result = verify(targetRoot);
+    assert.equal(result.ok, true);
+    const check = findCheck(result, 'shims intact');
+    assert.equal(check.status, 'pass');
+    assert.match(check.detail, /\.retired\/settings\.json: retired shim region, ignored/);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
