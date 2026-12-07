@@ -125,7 +125,7 @@ test('(c) new-schema typed memory paths survive even if wrongly passed in as own
   }
 });
 
-// --- (c2) legacy .rea/log/ + .rea/lessons.md survive (mid-migration host) --
+// --- (c2) legacy .rea/log/ + .rea/lessons.md survive (legacy user data) -----
 
 test('(c2) legacy .rea/log/x.md and .rea/lessons.md survive even if wrongly passed in', () => {
   const targetRoot = makeTmpRoot();

@@ -20,8 +20,8 @@
  * integer. verify.js's contract: verify(targetRoot) -> {checks, ok}, which
  * `handleVerify` maps to an exit code (0 when `ok`, else 1) after printing a
  * per-check report. Both dispatches lazily require their backing module
- * (via the shared lazyLoadModule() helper) so this module degrades gracefully if any of
- * them is ever absent.
+ * (via the shared lazyLoadModule() helper) so this module degrades
+ * gracefully if either is ever absent.
  *
  * Exported API:
  *   parseArgs(argv) - pure argv parser; returns {verb, target}.
@@ -45,6 +45,8 @@ const PACKAGE_VERSION = require('../package.json').version;
  * (see `findUnknownOption`), never silently absorbed as a positional.
  * `--help`/`-h`/`--version` are NOT in this set — they are handled directly
  * inside `cli()`, before this check ever runs (see cli()'s doc comment).
+ * Currently empty: every verb-level option was retired; this is the single
+ * place a future flag is registered.
  */
 const KNOWN_FLAGS = new Set();
 

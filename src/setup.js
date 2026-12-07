@@ -63,8 +63,8 @@ const { prune } = require('./prune.js');
 const HOST_LAYOUT = { tool: 'claude' };
 
 /**
- * Runs the full setup pipeline against `targetRoot`: detect -> load the
- * pre-run manifest snapshot -> place -> shims -> prune (diffed against that
+ * Runs the full setup pipeline against `targetRoot`: load the pre-run
+ * manifest snapshot -> place -> shims -> prune (diffed against that
  * snapshot) -> save the new manifest last. See the module docstring for the
  * full order rationale.
  *
