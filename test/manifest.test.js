@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const manifest = require('../src/manifest.js');
-const { createDirLinkOrSkip } = require('./helpers/symlink-fixtures');
+const { createDirLinkOrSkip, createFileSymlinkOrSkip } = require('./helpers/symlink-fixtures');
 
 /** Creates a unique tmp dir under the OS temp dir; returns its absolute path. */
 function makeTmpRoot() {
@@ -235,6 +235,37 @@ test(
         fs.existsSync(path.join(outsideReaDir, '.rea-manifest.json')),
         false,
         'no manifest file must leak through the escaping junction into the outside dir'
+      );
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'SECURITY: save() refuses cleanly when a symlink is planted at the temp path; the outside file is untouched and no manifest is written',
+  (t) => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-manifest-test-tmplink-'));
+    const root = path.join(parent, 'root');
+    const outsideFile = path.join(parent, 'outside-target.txt');
+    fs.mkdirSync(path.join(root, '.rea'), { recursive: true });
+    fs.writeFileSync(outsideFile, 'ORIGINAL', 'utf8');
+
+    try {
+      const tmpLink = path.join(root, '.rea', `.rea-manifest.json.${process.pid}.tmp`);
+      if (!createFileSymlinkOrSkip(t, outsideFile, tmpLink)) {
+        return;
+      }
+
+      const m = manifest.load(root);
+      manifest.recordOwned(m, 'core/principles.md');
+      assert.throws(() => manifest.save(root, m), /Refusing to resolve/);
+
+      assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'ORIGINAL', 'outside file must be untouched');
+      assert.equal(
+        fs.existsSync(path.join(root, manifest.MANIFEST_REL_PATH)),
+        false,
+        'no manifest (and so no manifest-turned-symlink) may be created'
       );
     } finally {
       fs.rmSync(parent, { recursive: true, force: true });

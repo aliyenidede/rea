@@ -183,10 +183,16 @@ function listOwned(manifestObj) {
  */
 function save(targetRoot, manifestObj) {
   const manifestPath = safePath.resolveInsideRoot(targetRoot, MANIFEST_REL_PATH);
-  const tmpPath = `${manifestPath}.tmp`;
+  // The temp file is contained like the manifest itself: a hostile repo can
+  // commit a symlink at the temp path, and a plain write would follow it and
+  // the rename would then turn the manifest into that symlink.
+  const tmpPath = safePath.resolveInsideRoot(targetRoot, `${MANIFEST_REL_PATH}.${process.pid}.tmp`);
 
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(tmpPath, `${JSON.stringify(manifestObj, null, 2)}\n`, 'utf8');
+  // rmSync unlinks a symlink itself (never its target); 'wx' then fails if an
+  // entry reappears rather than following it.
+  fs.rmSync(tmpPath, { force: true });
+  fs.writeFileSync(tmpPath, `${JSON.stringify(manifestObj, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   fs.renameSync(tmpPath, manifestPath);
 }
 
