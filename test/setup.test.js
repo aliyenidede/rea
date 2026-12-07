@@ -165,14 +165,15 @@ after(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Case 1: legacy host + one-time bridge.
+// Case 1: first run on a host with pre-existing files and no manifest.
 // ---------------------------------------------------------------------------
 
-test('run(): legacy host bridge — places the redesign set, creates the .rea scaffold, prunes retired files, preserves user content, prints the pip-uninstall notice', () => {
+test('run(): first run with no manifest — places the set, creates the .rea scaffold, leaves unowned and user files alone, prints no legacy notice', () => {
   const targetRoot = makeTmpRoot();
   try {
-    // A retired legacy command file (no successor in the redesigned set).
-    const retiredCommand = writeFile(
+    // An unowned command file from an older install: no manifest owns it, so
+    // setup must leave it alone (there is no bridge deletion any more).
+    const unownedCommand = writeFile(
       targetRoot,
       '.claude/commands/rea-commit.md',
       '# legacy rea-commit\n'
@@ -205,8 +206,8 @@ test('run(): legacy host bridge — places the redesign set, creates the .rea sc
       );
     }
 
-    // The retired legacy command is gone.
-    assert.equal(fs.existsSync(retiredCommand), false, 'the retired rea-commit.md must be pruned');
+    // The unowned file is untouched.
+    assert.ok(fs.existsSync(unownedCommand), 'an unowned rea-commit.md must not be pruned');
 
     // User CLAUDE.md preamble survives.
     const claudeMdAfter = fs.readFileSync(claudeMdPath, 'utf8');
@@ -224,11 +225,11 @@ test('run(): legacy host bridge — places the redesign set, creates the .rea sc
     const owned = manifest.listOwned(manifest.load(targetRoot));
     assert.ok(owned.length > 0, 'the manifest must list a non-empty owned set');
 
-    // The pip-uninstall notice was printed.
-    assert.match(out, /pip uninstall rea-dev/);
+    // No legacy/pip notice is printed.
+    assert.doesNotMatch(out, /pip uninstall|legacy/i);
 
     // Return value sanity.
-    assert.equal(result.isBridge, true);
+    assert.deepEqual(Object.keys(result).sort(), ['failed', 'placed', 'pruned']);
     assert.ok(!('full' in result), 'the full concept was removed — run() must not return a `full` key');
     assert.ok(result.placed > 0);
   } finally {
@@ -246,7 +247,6 @@ test('run(): second run after a template file is dropped prunes it via the manif
   try {
     // Run 1: both a.md and b.md are placed.
     const run1 = run(targetRoot, { sourceRoot: fixtureRoot });
-    assert.equal(run1.isBridge, false);
     assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')));
     assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')));
 
@@ -255,7 +255,6 @@ test('run(): second run after a template file is dropped prunes it via the manif
 
     // Run 2: b.md was owned last run, absent this run -> pruned via the diff.
     const run2 = run(targetRoot, { sourceRoot: fixtureRoot });
-    assert.equal(run2.isBridge, false);
     assert.equal(
       fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')),
       false,

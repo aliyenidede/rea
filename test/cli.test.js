@@ -18,7 +18,6 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 
 const SETUP_PATH = path.join(__dirname, '..', 'src', 'setup.js');
 const VERIFY_PATH = path.join(__dirname, '..', 'src', 'verify.js');
-const MIGRATE_PATH = path.join(__dirname, '..', 'src', 'migrate.js');
 
 // The real src/setup.js (the orchestrator this file dispatches to once
 // present — lands in unit 4b-6) may or may not exist on disk depending on
@@ -33,13 +32,6 @@ const REAL_SETUP_CONTENT = REAL_SETUP_EXISTED ? fs.readFileSync(SETUP_PATH, 'utf
 // this on-disk state afterward.
 const REAL_VERIFY_EXISTED = fs.existsSync(VERIFY_PATH);
 const REAL_VERIFY_CONTENT = REAL_VERIFY_EXISTED ? fs.readFileSync(VERIFY_PATH, 'utf8') : null;
-
-// Same capture, for src/migrate.js (the v0.7.1 -> redesign migration
-// orchestrator this file dispatches to once present — lands in unit 4d-4).
-// Captured once so withoutMigrate() below restores exactly this on-disk
-// state afterward.
-const REAL_MIGRATE_EXISTED = fs.existsSync(MIGRATE_PATH);
-const REAL_MIGRATE_CONTENT = REAL_MIGRATE_EXISTED ? fs.readFileSync(MIGRATE_PATH, 'utf8') : null;
 
 /**
  * Writes a temporary src/setup.js with `contents`, runs `fn()`, then always
@@ -66,27 +58,6 @@ function withTempSetup(contents, fn) {
       fs.writeFileSync(SETUP_PATH, REAL_SETUP_CONTENT);
     } else {
       fs.unlinkSync(SETUP_PATH);
-    }
-  }
-}
-
-/**
- * Writes a temporary src/migrate.js with `contents`, runs `fn()`, then always
- * restores whatever was on disk before this call — even if `fn()` throws.
- * Mirrors withTempSetup() above exactly, keyed off MIGRATE_PATH/
- * REAL_MIGRATE_EXISTED/REAL_MIGRATE_CONTENT instead.
- */
-function withTempMigrate(contents, fn) {
-  delete require.cache[MIGRATE_PATH];
-  fs.writeFileSync(MIGRATE_PATH, contents);
-  try {
-    fn();
-  } finally {
-    delete require.cache[require.resolve('../src/migrate.js')];
-    if (REAL_MIGRATE_EXISTED) {
-      fs.writeFileSync(MIGRATE_PATH, REAL_MIGRATE_CONTENT);
-    } else {
-      fs.unlinkSync(MIGRATE_PATH);
     }
   }
 }
@@ -136,27 +107,6 @@ function withoutVerify(fn) {
   }
 }
 
-/**
- * Temporarily removes the real src/migrate.js (if present) for the duration
- * of `fn()`, then ALWAYS restores it — even if `fn()` throws. Mirrors
- * withoutVerify() above exactly: migrate()'s own mutations are already
- * covered by test/migrate.test.js; this only proves cli.js's lazy-load
- * degrade path for the `migrate` verb.
- */
-function withoutMigrate(fn) {
-  if (!REAL_MIGRATE_EXISTED) {
-    fn();
-    return;
-  }
-  delete require.cache[require.resolve('../src/migrate.js')];
-  fs.unlinkSync(MIGRATE_PATH);
-  try {
-    fn();
-  } finally {
-    fs.writeFileSync(MIGRATE_PATH, REAL_MIGRATE_CONTENT);
-  }
-}
-
 /** Creates a unique tmp dir under the OS temp dir; returns its absolute path. */
 function makeTmpRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'rea-cli-verify-test-'));
@@ -175,93 +125,6 @@ function buildHealthyFixture() {
   writeShims(REPO_ROOT, targetRoot, m);
   manifest.save(targetRoot, m);
   return targetRoot;
-}
-
-/**
- * Builds a MINIMAL legacy fixture for the `migrate` verb's cli() dispatch
- * tests: just enough for migrate() to do real work (a dead SessionStart
- * router hook + a PostToolUse lint hook + an unrelated key in
- * `.claude/settings.json`, plus a legacy `.rea/lessons.md`) — mirrors
- * test/settings-surgery.test.js's/test/migrate.test.js's own fixture shape,
- * pared down since these tests only exercise cli()'s dispatch wiring
- * (parseArgs -> DISPATCH.migrate -> handleMigrate -> migrate()), not
- * migrate()'s own logic (already covered end-to-end by test/migrate.test.js).
- * Returns the temp host's absolute path; callers are responsible for
- * fs.rmSync()-ing it afterward.
- */
-function buildMigrateFixture() {
-  const targetRoot = makeTmpRoot();
-  const settingsPath = path.join(targetRoot, '.claude', 'settings.json');
-  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  fs.writeFileSync(
-    settingsPath,
-    `${JSON.stringify(
-      {
-        permissions: { allow: ['pytest*'] },
-        hooks: {
-          SessionStart: [
-            { hooks: [{ type: 'command', command: 'cat .claude/agents/rea-router.md' }] },
-          ],
-          PostToolUse: [
-            {
-              matcher: 'Write|Edit',
-              hooks: [{ type: 'command', command: 'bash .claude/hooks/post-tool-use.sh' }],
-            },
-          ],
-        },
-      },
-      null,
-      2
-    )}\n`,
-    'utf8'
-  );
-  const lessonsPath = path.join(targetRoot, '.rea', 'lessons.md');
-  fs.mkdirSync(path.dirname(lessonsPath), { recursive: true });
-  fs.writeFileSync(lessonsPath, '# legacy lessons\n\n- lesson one\n', 'utf8');
-  return targetRoot;
-}
-
-/**
- * Recursively snapshots every DIRECTORY and FILE under `root`, relative to
- * `root` (forward-slash). Files are captured with their raw bytes. Used to
- * prove `migrate --dry-run` reaches migrate() and performs NO writes at all
- * — not just "no new files", but no new directories either (e.g. no stray
- * `.rea/_archive/`). Mirrors test/migrate.test.js's own snapshotTree()
- * helper.
- */
-function snapshotTree(root) {
-  const dirs = new Set();
-  const files = new Map();
-  (function walk(dirAbs) {
-    for (const entry of fs.readdirSync(dirAbs, { withFileTypes: true })) {
-      const abs = path.join(dirAbs, entry.name);
-      const rel = path.relative(root, abs).replace(/\\/g, '/');
-      if (entry.isDirectory()) {
-        dirs.add(rel);
-        walk(abs);
-      } else if (entry.isFile()) {
-        files.set(rel, fs.readFileSync(abs));
-      }
-    }
-  })(root);
-  return { dirs, files };
-}
-
-/** Asserts two snapshotTree() results are byte-for-byte identical. */
-function assertSnapshotsEqual(before, after, label) {
-  assert.deepEqual([...after.dirs].sort(), [...before.dirs].sort(), `${label}: directory set must be unchanged`);
-  assert.deepEqual(
-    [...after.files.keys()].sort(),
-    [...before.files.keys()].sort(),
-    `${label}: file set must be unchanged`
-  );
-  for (const [relPath, beforeBytes] of before.files) {
-    assert.equal(
-      Buffer.compare(beforeBytes, after.files.get(relPath)),
-      0,
-      `${label}: ${relPath} must be byte-identical`
-    );
-  }
 }
 
 /**
@@ -284,19 +147,24 @@ function captureConsole(fn) {
   }
 }
 
-test('parseArgs(["setup", "/tmp/x"]) resolves verb=setup, target=/tmp/x, dryRun=false', () => {
+test('parseArgs(["setup", "/tmp/x"]) resolves verb=setup, target=/tmp/x', () => {
   const parsed = cliModule.parseArgs(['setup', '/tmp/x']);
-  assert.deepEqual(parsed, { verb: 'setup', target: '/tmp/x', dryRun: false });
+  assert.deepEqual(parsed, { verb: 'setup', target: '/tmp/x' });
 });
 
 test('parseArgs(["verify"]) defaults target to process.cwd()', () => {
   const parsed = cliModule.parseArgs(['verify']);
-  assert.deepEqual(parsed, { verb: 'verify', target: process.cwd(), dryRun: false });
+  assert.deepEqual(parsed, { verb: 'verify', target: process.cwd() });
 });
 
-test('parseArgs(["migrate", "/tmp/x", "--dry-run"]) resolves dryRun=true', () => {
-  const parsed = cliModule.parseArgs(['migrate', '/tmp/x', '--dry-run']);
-  assert.deepEqual(parsed, { verb: 'migrate', target: '/tmp/x', dryRun: true });
+test('cli() rejects the removed one-time-transition verb as unknown — usage lists only setup and verify', () => {
+  const removedVerb = ['mi', 'grate'].join('');
+  const { result, err } = captureConsole(() => cliModule.cli([removedVerb, '/tmp/x']));
+  assert.equal(result, 1);
+  assert.match(err, /usage/i);
+  assert.match(err, /setup\|verify>/);
+  assert.ok(!err.includes(removedVerb), 'usage must not mention the removed verb');
+  assert.doesNotMatch(err, /dry-run/);
 });
 
 test('cli(["verify", "."]) with verify.js absent prints the graceful stub and returns 0', () => {
@@ -367,71 +235,6 @@ test('cli(["verify", brokenFixture]) returns 1 when an owned file is missing', (
   }
 });
 
-test('cli(["migrate", "."]) with migrate.js absent prints the graceful stub and returns 0', () => {
-  // Proves the lazy-load guard for `migrate`, mirroring the existing verify
-  // guard test above: when src/migrate.js cannot be resolved, `migrate` must
-  // degrade gracefully rather than crash.
-  withoutMigrate(() => {
-    const { result, out } = captureConsole(() => cliModule.cli(['migrate', '.']));
-    assert.equal(result, 0);
-    assert.match(out, /later release/i);
-  });
-});
-
-test('cli(["migrate", fixture]) dispatches to the real migrate(), prints the human-readable report, and returns 0', () => {
-  const targetRoot = buildMigrateFixture();
-  try {
-    const { result, out } = captureConsole(() => cliModule.cli(['migrate', targetRoot]));
-    assert.equal(result, 0);
-    assert.match(out, /router hook/i, 'report must mention the dead router hook status');
-    assert.match(out, /archived/i, 'report must mention the archived .rea/lessons.md');
-    assert.match(out, /Reminder/, 'report must include the reminder lines');
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('cli(["migrate", fixture, "--dry-run"]) threads dryRun through to migrate() — returns 0 and leaves the fixture tree byte-for-byte unchanged', () => {
-  // The critical seam this unit is about: proves --dry-run actually reaches
-  // migrate() (not just that parseArgs sets the flag) by asserting NOTHING
-  // was written — a recursive byte-snapshot of the whole fixture tree must
-  // be identical before and after the dispatch.
-  const targetRoot = buildMigrateFixture();
-  try {
-    const before = snapshotTree(targetRoot);
-
-    const { result, out } = captureConsole(() => cliModule.cli(['migrate', targetRoot, '--dry-run']));
-
-    const after = snapshotTree(targetRoot);
-    assert.equal(result, 0);
-    assert.match(out, /router hook/i, 'a dry run must still print the same report content');
-    assertSnapshotsEqual(before, after, 'migrate --dry-run fixture tree');
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('cli(["migrate", "/tmp/x"]) returns 1 when the stub migrate() reports a non-empty failed array', () => {
-  withTempMigrate(
-    [
-      "'use strict';",
-      'module.exports = {',
-      '  migrate() {',
-      '    return { changed: false, removed: [], moved: [], failed: ["x"], skipped: [], findings: [], nothingToMigrate: false };',
-      '  },',
-      '  formatMigrateReport() {',
-      "    return ['stub'];",
-      '  },',
-      '};',
-      '',
-    ].join('\n'),
-    () => {
-      const { result } = captureConsole(() => cliModule.cli(['migrate', '/tmp/x']));
-      assert.equal(result, 1);
-    }
-  );
-});
-
 test('cli(["bogus"]) prints usage and returns non-zero', () => {
   const { result, out, err } = captureConsole(() => cliModule.cli(['bogus']));
   assert.notEqual(result, 0);
@@ -495,7 +298,7 @@ test('cli(["setup", "/tmp/x", "--full"]) is rejected — --full was removed from
       'module.exports = {',
       '  run(target, opts) {',
       `    fs.writeFileSync('${callLogPath}', JSON.stringify({ target, opts }));`,
-      '    return { placed: 1, pruned: [], failed: [], isBridge: false };',
+      '    return { placed: 1, pruned: [], failed: [] };',
       '  },',
       '};',
       '',
@@ -554,7 +357,7 @@ test('cli(["setup", "/tmp/x", "--help"]) short-circuits to help before dispatchi
       'module.exports = {',
       '  run(target, opts) {',
       `    fs.writeFileSync('${callLogPath}', JSON.stringify({ target, opts }));`,
-      '    return { placed: 1, pruned: [], failed: [], isBridge: false };',
+      '    return { placed: 1, pruned: [], failed: [] };',
       '  },',
       '};',
       '',
@@ -596,7 +399,7 @@ test('cli(["--bogus", "--version"]) still short-circuits to version — checked 
 
 test('cli(["setup", "/tmp/x"]) returns 0 (not a thrown error) when the stub run() returns a bare object without a .failed array', () => {
   // Null-safe fallback: an older/stub run() might not return the full
-  // {placed, pruned, failed, isBridge} shape. handleSetup must still
+  // {placed, pruned, failed} shape. handleSetup must still
   // degrade to 0 rather than throwing on a missing `.failed`.
   withTempSetup(
     "'use strict';\nmodule.exports = { run() { return {}; } };\n",
@@ -629,11 +432,7 @@ test('cli(["setup", "."]) throws (not swallowed) when setup.js itself fails to l
   });
 });
 
-test('cli(["setup", target, "--dry-run"]) refuses instead of running a real install', () => {
-  // --dry-run is a migrate-only flag, but KNOWN_FLAGS accepts it globally, so
-  // it used to fall through to a full, silent install: a user asking for a
-  // preview mutated their project. A mutating verb must never absorb a flag
-  // that promises the opposite.
+test('cli(["setup", target, "--dry-run"]) is rejected as an unknown flag without running setup', () => {
   const callLogPath = path.join(os.tmpdir(), `readev-tools-dryrun-${process.pid}.json`);
   fs.rmSync(callLogPath, { force: true });
   withTempSetup(
@@ -643,14 +442,10 @@ test('cli(["setup", target, "--dry-run"]) refuses instead of running a real inst
     () => {
       try {
         const { result, err } = captureConsole(() => cliModule.cli(['setup', '/tmp/x', '--dry-run']));
-        assert.notEqual(result, 0, 'must exit non-zero rather than silently installing');
-        assert.equal(
-          fs.existsSync(callLogPath),
-          false,
-          'setup.run() must never be reached when --dry-run is passed'
-        );
-        assert.match(err, /--dry-run/);
-        assert.match(err, /migrate/);
+        assert.equal(result, 1);
+        assert.equal(fs.existsSync(callLogPath), false, 'setup.run() must never be reached');
+        assert.match(err, /usage/i);
+        assert.doesNotMatch(err, /dry-run/);
       } finally {
         fs.rmSync(callLogPath, { force: true });
       }
@@ -658,19 +453,19 @@ test('cli(["setup", target, "--dry-run"]) refuses instead of running a real inst
   );
 });
 
-test('cli(["verify", target, "--dry-run"]) is refused too — the flag belongs to migrate alone', () => {
+test('cli(["verify", target, "--dry-run"]) is rejected as an unknown flag too', () => {
   const { result, err } = captureConsole(() => cliModule.cli(['verify', '.', '--dry-run']));
-  assert.notEqual(result, 0);
-  assert.match(err, /--dry-run/);
+  assert.equal(result, 1);
+  assert.match(err, /usage/i);
 });
 
 test('cli(["setup", "/tmp/x"]) prints what it placed and pruned', () => {
-  // setup was the only verb that reported nothing at all: verify and migrate
-  // both print a report, while a successful install exited 0 in silence, so a
+  // setup was the only verb that reported nothing at all: verify prints a
+  // report, while a successful install exited 0 in silence, so a
   // user could not see what landed or what was removed.
   withTempSetup(
     "'use strict';\nmodule.exports = { run() { return " +
-      "{ placed: 23, pruned: ['.claude/commands/rea-commit.md'], failed: [], isBridge: false }; " +
+      "{ placed: 23, pruned: ['.claude/commands/rea-commit.md'], failed: [] }; " +
       '} };\n',
     () => {
       const { result, out } = captureConsole(() => cliModule.cli(['setup', '/tmp/x']));
@@ -685,7 +480,7 @@ test('cli(["setup", "/tmp/x"]) prints what it placed and pruned', () => {
 test('cli(["setup", "/tmp/x"]) reports the failed count alongside the exit code', () => {
   withTempSetup(
     "'use strict';\nmodule.exports = { run() { return " +
-      "{ placed: 2, pruned: [], failed: ['.claude/commands/locked.md'], isBridge: false }; } };\n",
+      "{ placed: 2, pruned: [], failed: ['.claude/commands/locked.md'] }; } };\n",
     () => {
       const { result, out } = captureConsole(() => cliModule.cli(['setup', '/tmp/x']));
       assert.equal(result, 1);
@@ -715,12 +510,5 @@ test('after all cli.js dispatch tests, src/verify.js on disk is exactly as it wa
   assert.equal(fs.existsSync(VERIFY_PATH), REAL_VERIFY_EXISTED);
   if (REAL_VERIFY_EXISTED) {
     assert.equal(fs.readFileSync(VERIFY_PATH, 'utf8'), REAL_VERIFY_CONTENT);
-  }
-});
-
-test('after all cli.js dispatch tests, src/migrate.js on disk is exactly as it was before this suite ran', () => {
-  assert.equal(fs.existsSync(MIGRATE_PATH), REAL_MIGRATE_EXISTED);
-  if (REAL_MIGRATE_EXISTED) {
-    assert.equal(fs.readFileSync(MIGRATE_PATH, 'utf8'), REAL_MIGRATE_CONTENT);
   }
 });

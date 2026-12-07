@@ -6,7 +6,7 @@
  * The single, tested source of truth for "does this path stay inside the
  * target project root", used by every module that resolves a caller- or
  * template-influenced relative path against a project root before reading or
- * writing it (shims, place, verify, prune, rea-archive, manifest, ...).
+ * writing it (shims, place, verify, prune, manifest, ...).
  *
  * Background: a LEXICAL-ONLY containment check (`path.resolve()` +
  * `startsWith(resolvedRoot + path.sep)`) never touches the filesystem, so it

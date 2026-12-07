@@ -5,8 +5,7 @@
  *
  * Deletes files readev-tools previously placed but no longer owns. The prune
  * basis is a caller-supplied diff of two owned-path snapshots (never a fresh
- * disk scan) — see prune()'s parameters below — plus, on the one-time
- * legacy-host bridge, the hard-coded retired-file list (src/retired-list.js).
+ * disk scan) — see prune()'s parameters below.
  *
  * Every candidate is first reduced to ONE canonical relative form
  * (toCanonicalRel — forward-slash, `..`-collapsed, absolute-resolved) and
@@ -15,7 +14,7 @@
  * non-canonical spelling (`x/../CLAUDE.md`, a redundant `./`, an absolute
  * path resolving inside root) from bypassing a guard that a plain-looking
  * candidate would have hit. Guards, in order, BEFORE any unlink, regardless
- * of what the manifest/retired-list says:
+ * of what the manifest says:
  *   - a whole-project guard that refuses a candidate whose canonical form is
  *     `''`/`.` (i.e. targetRoot itself)
  *   - a deny-list (isProtected, case-folded) that blocks the new-schema
@@ -60,9 +59,9 @@
  *                                   `..`-collapsed) relative form a candidate
  *                                   is checked and deleted under.
  *                                   Re-exported from src/safe-path.js.
- *   prune({ targetRoot, previouslyOwned, currentOwned, isBridge })
- *                                 - deletes owned-and-removed files (+ the
- *                                   retired list on the bridge); returns
+ *   prune({ targetRoot, previouslyOwned, currentOwned })
+ *                                 - deletes owned-and-removed files;
+ *                                   returns
  *                                   { deleted, failed } — both arrays of
  *                                   forward-slash paths relative to
  *                                   targetRoot. A candidate that fails to
@@ -75,12 +74,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const manifest = require('./manifest');
-const { RETIRED_FILES } = require('./retired-list');
 const safePath = require('./safe-path');
 
 /**
  * Directory prefixes that are never eligible for deletion, no matter what
- * the manifest or retired list says. Every entry ends with a trailing slash
+ * the manifest says. Every entry ends with a trailing slash
  * so prefix-matching cannot false-positive on a sibling like
  * `.rea/plans-backup.md` matching `.rea/plans/`.
  */
@@ -89,7 +87,7 @@ const DENY_PREFIXES = [
   '.rea/decisions/',
   '.rea/sessions/',
   '.rea/plans/',
-  '.rea/log/', // legacy (pre-typed-memory) log dir, for a mid-migration host
+  '.rea/log/', // legacy (pre-typed-memory) log dir — user data
 ];
 
 /** Exact files that are never eligible for deletion. */
@@ -102,7 +100,7 @@ const DENY_FILES = [
 
 /**
  * Returns true if `relPath` is under a denied directory prefix or equals a
- * denied file. Independent of the manifest/retired-list — this guard is
+ * denied file. Independent of the manifest — this guard is
  * checked before every unlink regardless of why the path was a candidate.
  *
  * The comparison is case-folded (both sides lowercased) so a
@@ -130,15 +128,12 @@ function isProtected(relPath) {
  *   placement — never a fresh disk/manifest read.
  * @param {string[]} [args.currentOwned] - the current template/owned set
  *   (forward-slash relative paths) after this run's placement.
- * @param {boolean} [args.isBridge] - true on the one-time legacy-host bridge
- *   (legacy command files present, no manifest yet); also deletes the
- *   hard-coded retired list.
  * @returns {{deleted: string[], failed: string[]}} `deleted` — the
  *   forward-slash relative paths actually deleted. `failed` — candidates
  *   that were eligible (passed every guard, existed on disk) but whose
  *   delete threw (e.g. a locked file); these are skipped, not thrown.
  */
-function prune({ targetRoot, previouslyOwned = [], currentOwned = [], isBridge = false }) {
+function prune({ targetRoot, previouslyOwned = [], currentOwned = [] }) {
   const currentSet = new Set(currentOwned.map((relPath) => manifest.normalizeRelPath(relPath)));
 
   const candidates = new Set();
@@ -146,11 +141,6 @@ function prune({ targetRoot, previouslyOwned = [], currentOwned = [], isBridge =
     const normalized = manifest.normalizeRelPath(relPath);
     if (!currentSet.has(normalized)) {
       candidates.add(normalized);
-    }
-  }
-  if (isBridge) {
-    for (const relPath of RETIRED_FILES) {
-      candidates.add(manifest.normalizeRelPath(relPath));
     }
   }
 
@@ -218,8 +208,8 @@ module.exports = {
   DENY_FILES,
   isProtected,
   // Re-exported from src/safe-path.js (byte-identical to this module's
-  // former originals) so the public API is unchanged — src/rea-archive.js
-  // and test/prune.test.js both call these directly off this module.
+  // former originals) so the public API is unchanged — test/prune.test.js
+  // calls these directly off this module.
   isInsideRoot: safePath.isInsideRoot,
   toCanonicalRel: safePath.toCanonicalRel,
   prune,

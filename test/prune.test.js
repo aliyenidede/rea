@@ -14,7 +14,6 @@ const {
   DENY_PREFIXES,
   DENY_FILES,
 } = require('../src/prune.js');
-const { RETIRED_FILES } = require('../src/retired-list.js');
 const { handleLinkCreationFailure, createDirLinkOrSkip } = require('./helpers/symlink-fixtures');
 
 /** Creates a unique tmp dir under the OS temp dir; returns its absolute path. */
@@ -41,7 +40,6 @@ test('(a) an owned-but-removed file is deleted and reported', () => {
       targetRoot,
       previouslyOwned: ['.claude/commands/old-command.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(abs), false, 'the owned-but-removed file must be deleted');
@@ -60,7 +58,6 @@ test('(a) a file still present in currentOwned is NOT deleted', () => {
       targetRoot,
       previouslyOwned: ['.claude/commands/still-here.md'],
       currentOwned: ['.claude/commands/still-here.md'],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(abs), true, 'a file still owned by the current template set must survive');
@@ -82,7 +79,6 @@ test('(b) an unowned user file survives (never a candidate)', () => {
       targetRoot,
       previouslyOwned: ['.claude/commands/old-command.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(userFile), true, 'a user file never in previouslyOwned must survive');
@@ -116,7 +112,6 @@ test('(c) new-schema typed memory paths survive even if wrongly passed in as own
       targetRoot,
       previouslyOwned,
       currentOwned: [], // wrongly "removed" from the current template set
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(knowledge), true, '.rea/knowledge/ must never be pruned');
@@ -142,7 +137,6 @@ test('(c2) legacy .rea/log/x.md and .rea/lessons.md survive even if wrongly pass
       targetRoot,
       previouslyOwned: ['.rea/log/2026-07-01.md', '.rea/lessons.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(logFile), true, 'legacy .rea/log/ must never be pruned');
@@ -163,75 +157,10 @@ test('(c2b) CLAUDE.md and .claude/settings.json survive even if wrongly passed i
       targetRoot,
       previouslyOwned: ['CLAUDE.md', '.claude/settings.json'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(claudeMd), true, 'CLAUDE.md must never be pruned');
     assert.equal(fs.existsSync(settings), true, '.claude/settings.json must never be pruned');
-    assert.deepEqual(deleted, []);
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-// --- (d) the one-time bridge deletes the retired list ----------------------
-
-test('(d) on the one-time bridge (no manifest), the retired list is deleted', () => {
-  const targetRoot = makeTmpRoot();
-  try {
-    const createdPaths = RETIRED_FILES.map((relPath) => writeFile(targetRoot, relPath));
-    const survivor = writeFile(targetRoot, '.claude/commands/rea-plan.md'); // not in retired list
-
-    const { deleted } = prune({
-      targetRoot,
-      previouslyOwned: [], // no manifest yet
-      currentOwned: [],
-      isBridge: true,
-    });
-
-    for (const abs of createdPaths) {
-      assert.equal(fs.existsSync(abs), false, `retired file must be deleted: ${abs}`);
-    }
-    assert.equal(fs.existsSync(survivor), true, 'a non-retired file must survive the bridge prune');
-    assert.deepEqual([...deleted].sort(), [...RETIRED_FILES].sort());
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('(d2) the bridge prune only deletes retired-list entries that actually exist on disk', () => {
-  const targetRoot = makeTmpRoot();
-  try {
-    // Only create one of the retired files; the rest are absent.
-    const onlyOne = writeFile(targetRoot, RETIRED_FILES[0]);
-
-    const { deleted } = prune({
-      targetRoot,
-      previouslyOwned: [],
-      currentOwned: [],
-      isBridge: true,
-    });
-
-    assert.equal(fs.existsSync(onlyOne), false);
-    assert.deepEqual(deleted, [RETIRED_FILES[0]]);
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('(d3) isBridge=false never consults the retired list, even if the files exist', () => {
-  const targetRoot = makeTmpRoot();
-  try {
-    const abs = writeFile(targetRoot, RETIRED_FILES[0]);
-
-    const { deleted } = prune({
-      targetRoot,
-      previouslyOwned: [],
-      currentOwned: [],
-      isBridge: false,
-    });
-
-    assert.equal(fs.existsSync(abs), true, 'without isBridge, retired-list files are not touched');
     assert.deepEqual(deleted, []);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
@@ -255,7 +184,6 @@ test('(e) a ../escape relative path is refused; the real external file survives'
       targetRoot,
       previouslyOwned: [escapeRelPath],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(externalFile), true, 'an escaping path must never be unlinked');
@@ -276,7 +204,6 @@ test('(e2) an absolute path outside targetRoot is refused; the real external fil
       targetRoot,
       previouslyOwned: [externalFile], // absolute path, outside targetRoot
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(externalFile), true, 'an absolute escaping path must never be unlinked');
@@ -392,7 +319,6 @@ test('FIX1: a root-equal candidate ("", ".", "./") is refused; targetRoot and a 
         targetRoot,
         previouslyOwned: [rootEqualCandidate],
         currentOwned: [],
-        isBridge: false,
       });
 
       assert.equal(fs.existsSync(targetRoot), true, `targetRoot must survive for candidate ${JSON.stringify(rootEqualCandidate)}`);
@@ -424,7 +350,6 @@ test('FIX2: a "../"-laden candidate that canonicalizes to a protected file does 
       targetRoot,
       previouslyOwned: ['x/../CLAUDE.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(claudeMd), true, 'the real CLAUDE.md must survive a "../"-laden alias candidate');
@@ -444,7 +369,6 @@ test('FIX2: an absolute-path candidate that resolves inside a denied prefix does
       targetRoot,
       previouslyOwned: [absoluteCandidate],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(knowledgeFile), true, 'the real .rea/knowledge/ file must survive an absolute-path candidate');
@@ -468,7 +392,6 @@ test('FIX3: a lowercase-spelled candidate ("claude.md") does not delete the real
       targetRoot,
       previouslyOwned: ['claude.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     // Assert against the REAL (uppercase) file, so this holds regardless of
@@ -513,7 +436,6 @@ test('FIX4: a delete failure on one candidate does not abort a subsequent good c
       targetRoot,
       previouslyOwned: ['bad-file.md', 'good-file.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(goodAbs), false, 'the good candidate must still be deleted despite the bad one failing');
@@ -554,7 +476,6 @@ test('FIX5: a symlink/junction inside root pointing outside root is refused; the
       targetRoot,
       previouslyOwned: ['escape-link/external-secret.md'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(
@@ -599,7 +520,6 @@ test('a symlink/junction inside root pointing at root ITSELF: the owned link is 
       targetRoot,
       previouslyOwned: ['self-link'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.deepEqual(deleted, ['self-link'], 'the owned-then-unowned self-pointing link must be reported deleted');
@@ -639,7 +559,6 @@ test('FIX6: .gemini/settings.json survives even if wrongly passed in as owned-bu
       targetRoot,
       previouslyOwned: ['.gemini/settings.json'],
       currentOwned: [],
-      isBridge: false,
     });
 
     assert.equal(fs.existsSync(geminiSettings), true, '.gemini/settings.json must never be pruned');

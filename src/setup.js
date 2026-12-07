@@ -11,20 +11,16 @@
  * logic of its own.
  *
  * Orchestration order (see the inline comments in run() for why):
- *   1. detect  (legacy host? existing manifest?)
- *   2. load the PRE-RUN manifest into memory (captured before any write)
- *   3. place   (into a FRESH in-memory manifest for this run)
- *   4. shims
- *   5. prune   (diffs the pre-run snapshot vs this run's owned set — never a
- *               fresh disk re-read; on the one-time legacy bridge, also
- *               deletes the hard-coded retired list)
- *   6. save the fresh manifest LAST — a terminal, all-or-nothing commit. A
+ *   1. load the PRE-RUN manifest into memory (captured before any write)
+ *   2. place   (into a FRESH in-memory manifest for this run)
+ *   3. shims
+ *   4. prune   (diffs the pre-run snapshot vs this run's owned set — never a
+ *               fresh disk re-read)
+ *   5. save the fresh manifest LAST — a terminal, all-or-nothing commit. A
  *      crash before this step leaves the OLD manifest on disk, so a retry
  *      keeps the correct previously-owned basis.
  *
- * `run()`'s only side-effecting choice of its own is *when* to print the
- * one-off legacy pip-uninstall notice on the bridge — the installer itself
- * never touches GitHub or CI; setup is the mechanical placement + shims +
+ * The installer never touches GitHub or CI; setup is the mechanical placement + shims +
  * prune + manifest only. GitHub/CI wiring lives in `/rea-init --full`
  * inside the AI coding tool, never in this CLI.
  *
@@ -45,19 +41,17 @@
  *                               package's own root so a normal CLI install
  *                               needs no override; tests inject a fixture
  *                               sourceRoot). Returns { placed, pruned,
- *                               failed, isBridge } — placed is the
+ *                               failed } — placed is the
  *                               count of files owned by this run, pruned/
  *                               failed are prune()'s deleted/failed arrays.
  */
 
-const fs = require('node:fs');
 const path = require('node:path');
 
 const manifest = require('./manifest.js');
 const { place } = require('./place.js');
 const { writeShims } = require('./shims.js');
 const { prune } = require('./prune.js');
-const { RETIRED_FILES } = require('./retired-list.js');
 
 /**
  * The host-layout descriptor this orchestrator wires today. `tool` selects
@@ -67,19 +61,6 @@ const { RETIRED_FILES } = require('./retired-list.js');
  * through this orchestrator.
  */
 const HOST_LAYOUT = { tool: 'claude' };
-
-const PIP_UNINSTALL_NOTICE =
-  'Legacy rea-dev detected. You can now: pip uninstall rea-dev; ' +
-  'run `npx readev-tools migrate` to finish the transition.';
-
-/**
- * True if any hard-coded retired (pre-manifest, legacy v0.7.1) file exists
- * under targetRoot. Used only to detect the one-time legacy-host bridge —
- * never consulted again once a host has a manifest.
- */
-function detectLegacyPresent(targetRoot) {
-  return RETIRED_FILES.some((relPath) => fs.existsSync(path.join(targetRoot, relPath)));
-}
 
 /**
  * Runs the full setup pipeline against `targetRoot`: detect -> load the
@@ -92,43 +73,32 @@ function detectLegacyPresent(targetRoot) {
  * @param {string} [opts.sourceRoot] - the readev-tools package root containing
  *   `templates/` and `core/`. Defaults to this package's own root; tests
  *   inject a fixture tree here.
- * @returns {{placed: number, pruned: string[], failed: string[], isBridge:
- *   boolean}}
+ * @returns {{placed: number, pruned: string[], failed: string[]}}
  */
 function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
   targetRoot = path.resolve(targetRoot);
   sourceRoot = path.resolve(sourceRoot);
 
-  // 1. Detect: a legacy host is one with a retired command file present but
-  // no manifest yet — the manifest is what turns "detect legacy every run"
-  // into "detect legacy exactly once".
-  const manifestPath = path.join(targetRoot, manifest.MANIFEST_REL_PATH);
-  const hasManifest = fs.existsSync(manifestPath);
-  const legacyPresent = detectLegacyPresent(targetRoot);
-  const isBridge = legacyPresent && !hasManifest;
-
-  // 2. Load the PRE-RUN manifest into memory now, before any write below —
+  // 1. Load the PRE-RUN manifest into memory now, before any write below —
   // this snapshot is prune's diff basis, never a fresh disk re-read.
   const preRun = manifest.load(targetRoot);
   const previouslyOwned = manifest.listOwned(preRun);
 
-  // 3. Build a FRESH manifest for this run and place into it.
+  // 2. Build a FRESH manifest for this run and place into it.
   const current = manifest.createEmptyManifest();
   place(sourceRoot, targetRoot, current, HOST_LAYOUT.tool);
 
-  // 4. Shims (AGENTS.md / CLAUDE.md managed blocks + the Gemini settings
+  // 3. Shims (AGENTS.md / CLAUDE.md managed blocks + the Gemini settings
   // merge) also record into the same fresh manifest.
   writeShims(sourceRoot, targetRoot, current);
 
   const currentOwned = manifest.listOwned(current);
 
-  // 5. Prune: diff the pre-run snapshot against this run's owned set; on the
-  // one-time bridge, also delete the hard-coded retired list.
-  const pruneResult = prune({ targetRoot, previouslyOwned, currentOwned, isBridge });
+  // 4. Prune: diff the pre-run snapshot against this run's owned set.
+  const pruneResult = prune({ targetRoot, previouslyOwned, currentOwned });
 
-  // A file whose delete threw (e.g. a locked file on Windows, or a failed
-  // bridge retired-file deletion) is obsolete but still present on disk —
-  // and it is NOT in `current` (this run's fresh owned set), since it is no
+  // A file whose delete threw (e.g. a locked file on Windows) is obsolete
+  // but still present on disk — and it is NOT in `current` (this run's fresh owned set), since it is no
   // longer part of the placed/shimmed content. If we saved `current` as-is,
   // that path would drop out of the manifest's ownedFiles entirely, so the
   // next run's `previouslyOwned` would never include it again and prune
@@ -138,14 +108,11 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
     manifest.recordOwned(current, relPath);
   }
 
-  // 6. Save LAST — a terminal, all-or-nothing commit. A crash before this
+  // 5. Save LAST — a terminal, all-or-nothing commit. A crash before this
   // point leaves the OLD manifest on disk, so a retry still diffs against
   // the correct previously-owned basis.
   manifest.save(targetRoot, current);
 
-  if (isBridge) {
-    console.log(PIP_UNINSTALL_NOTICE);
-  }
   if (pruneResult.failed.length > 0) {
     console.warn(
       `readev-tools setup: could not remove ${pruneResult.failed.length} obsolete file(s): ` +
@@ -157,7 +124,6 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
     placed: currentOwned.length,
     pruned: pruneResult.deleted,
     failed: pruneResult.failed,
-    isBridge,
   };
 }
 
