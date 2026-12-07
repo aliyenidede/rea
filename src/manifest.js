@@ -44,9 +44,11 @@
  *   save(targetRoot, manifest)                  - atomic write (temp file + rename) of
  *                                                 pretty-printed JSON to MANIFEST_REL_PATH under
  *                                                 targetRoot. Creates parent dirs as needed. Refuses
- *                                                 (throws) if `.rea` is an escaping symlink/junction —
- *                                                 guarded via src/safe-path.js's resolveInsideRoot
- *                                                 before the mkdir/write.
+ *                                                 (throws) if `.rea` or the per-process temp path is
+ *                                                 an escaping symlink/junction — both guarded via
+ *                                                 src/safe-path.js's resolveInsideRoot before the
+ *                                                 mkdir/write. A failed write/rename removes its
+ *                                                 temp file.
  */
 
 const fs = require('node:fs');
@@ -192,8 +194,15 @@ function save(targetRoot, manifestObj) {
   // rmSync unlinks a symlink itself (never its target); 'wx' then fails if an
   // entry reappears rather than following it.
   fs.rmSync(tmpPath, { force: true });
-  fs.writeFileSync(tmpPath, `${JSON.stringify(manifestObj, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  fs.renameSync(tmpPath, manifestPath);
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(manifestObj, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(tmpPath, manifestPath);
+  } catch (err) {
+    // The pid-specific name is never reused, so a failed run must not leave
+    // its temp file behind.
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
+  }
 }
 
 module.exports = {
