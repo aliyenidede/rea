@@ -7,8 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const manifest = require('../src/manifest.js');
-const { place } = require('../src/place.js');
-const { createDirLinkOrSkip } = require('./helpers/symlink-fixtures');
+const { place, copyTree, LAYOUT } = require('../src/place.js');
+const { createDirLinkOrSkip, createFileSymlinkOrSkip } = require('./helpers/symlink-fixtures');
 
 // The real readev-tools package root (this repo) — templates/ and core/ live here.
 const SOURCE_ROOT = path.resolve(__dirname, '..');
@@ -377,3 +377,116 @@ test(
     }
   }
 );
+
+/** Writes `content` to `rootAbs/relPath`, creating parent dirs. */
+function writeFile(rootAbs, relPath, content = 'x') {
+  const abs = path.join(rootAbs, ...relPath.split('/'));
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content);
+}
+
+test('copyTree() copies nested dirs, excludes at every depth, returns a sorted forward-slash file list', () => {
+  const src = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'SKILL.md', 'top');
+    writeFile(src, 'README.md');
+    writeFile(src, 'references/b.md', 'b');
+    writeFile(src, 'references/a.md', 'a');
+    writeFile(src, 'references/README.md');
+    writeFile(src, 'references/deep/c.md', 'c');
+    writeFile(src, 'references/deep/README.md');
+
+    const dest = path.join(targetRoot, '.claude', 'skills', 's');
+    const placed = copyTree(src, dest, ['README.md'], targetRoot);
+
+    assert.deepEqual(placed, [
+      '.claude/skills/s/SKILL.md',
+      '.claude/skills/s/references/a.md',
+      '.claude/skills/s/references/b.md',
+      '.claude/skills/s/references/deep/c.md',
+    ]);
+    assert.equal(fs.readFileSync(path.join(dest, 'references', 'deep', 'c.md'), 'utf8'), 'c');
+    assert.equal(fs.existsSync(path.join(dest, 'README.md')), false);
+    assert.equal(fs.existsSync(path.join(dest, 'references', 'README.md')), false);
+    assert.equal(fs.existsSync(path.join(dest, 'references', 'deep', 'README.md')), false);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('copyTree() skips symlinked SOURCE entries (file and dir) without following them', (t) => {
+  const src = makeTmpRoot();
+  const outside = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'real.md', 'real');
+    writeFile(outside, 'secret.md', 'secret');
+    writeFile(outside, 'dir/inner.md', 'inner');
+    if (!createFileSymlinkOrSkip(t, path.join(outside, 'secret.md'), path.join(src, 'link.md'))) return;
+    if (!createDirLinkOrSkip(t, path.join(outside, 'dir'), path.join(src, 'linkdir'))) return;
+
+    const dest = path.join(targetRoot, 'out');
+    const placed = copyTree(src, dest, [], targetRoot);
+
+    assert.deepEqual(placed, ['out/real.md']);
+    assert.equal(fs.existsSync(path.join(dest, 'link.md')), false);
+    assert.equal(fs.existsSync(path.join(dest, 'linkdir')), false);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('copyTree() refuses a symlinked DESTINATION parent that escapes the root, writing nothing outside', (t) => {
+  const src = makeTmpRoot();
+  const outside = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'references/a.md', 'a');
+    // destination dir `.claude/skills` is a link to an outside dir
+    fs.mkdirSync(path.join(targetRoot, '.claude'));
+    if (!createDirLinkOrSkip(t, outside, path.join(targetRoot, '.claude', 'skills'))) return;
+
+    assert.throws(() =>
+      copyTree(src, path.join(targetRoot, '.claude', 'skills', 's'), [], targetRoot)
+    );
+    assert.deepEqual(fs.readdirSync(outside), [], 'nothing may be written through the link');
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('place() copies a LAYOUT dirs entry with recursive: true as a tree and records it in the manifest', () => {
+  const src = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'tree/s/SKILL.md');
+    writeFile(src, 'tree/s/references/r.md');
+    writeFile(src, 'tree/README.md');
+    fs.mkdirSync(path.join(src, 'templates', '.rea'), { recursive: true });
+    LAYOUT.__recursiveTest = {
+      dirs: [{ srcDir: 'tree', destDir: 'dest', exclude: ['README.md'], recursive: true }],
+      reaScaffoldSrcDir: 'templates/.rea',
+      reaScaffoldDestDir: '.rea',
+    };
+    const m = manifest.load(targetRoot);
+    place(src, targetRoot, m, '__recursiveTest');
+    assert.ok(fs.existsSync(path.join(targetRoot, 'dest', 's', 'references', 'r.md')));
+    assert.equal(fs.existsSync(path.join(targetRoot, 'dest', 'README.md')), false);
+    assert.ok(m.ownedFiles.includes('dest/s/SKILL.md'));
+    assert.ok(m.ownedFiles.includes('dest/s/references/r.md'));
+  } finally {
+    delete LAYOUT.__recursiveTest;
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('current LAYOUT entries stay flat (no recursive opt-in)', () => {
+  for (const d of LAYOUT.claude.dirs) assert.notEqual(d.recursive, true);
+});

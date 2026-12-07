@@ -95,6 +95,42 @@ function copyFlatDir(sourceDirAbs, destDirAbs, exclude, targetRoot, manifestObj)
 }
 
 /**
+ * Recursively copies the tree under `sourceDirAbs` to `destDirAbs`. Every
+ * directory creation and file write is preceded by safePath.resolveInsideRoot
+ * (CWE-59 guard, per level). Symlinked SOURCE entries (file or dir) are
+ * skipped explicitly — never followed. `exclude` names are skipped at every
+ * depth. Entries are visited in sorted order so the result is deterministic.
+ * Returns the placed files as forward-slash paths relative to `targetRoot`
+ * (suitable for manifest.recordOwned); it does not touch any manifest itself.
+ */
+function copyTree(sourceDirAbs, destDirAbs, exclude, targetRoot) {
+  const placed = [];
+  safePath.resolveInsideRoot(targetRoot, destDirAbs);
+  fs.mkdirSync(destDirAbs, { recursive: true });
+  const entries = fs
+    .readdirSync(sourceDirAbs, { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || exclude.includes(entry.name)) {
+      continue;
+    }
+    const srcPath = path.join(sourceDirAbs, entry.name);
+    const destPath = path.join(destDirAbs, entry.name);
+    if (entry.isDirectory()) {
+      placed.push(...copyTree(srcPath, destPath, exclude, targetRoot));
+    } else if (entry.isFile()) {
+      safePath.resolveInsideRoot(targetRoot, destPath);
+      // Same-path guard as copyFlatDir (sourceRoot === targetRoot dogfood).
+      if (!safePath.isSamePath(srcPath, destPath)) {
+        fs.copyFileSync(srcPath, destPath);
+      }
+      placed.push(manifest.normalizeRelPath(destPath, targetRoot));
+    }
+  }
+  return placed;
+}
+
+/**
  * Places the `.rea/` typed-memory scaffold: for each typed subdir under
  * `templates/.rea/` (e.g. knowledge/decisions/sessions/plans), copies its
  * README.md into the matching host `.rea/<type>/` dir — but only when that
@@ -169,7 +205,13 @@ function place(sourceRoot, targetRoot, manifestObj, tool = 'claude') {
   for (const dirSpec of layout.dirs) {
     const srcDirAbs = path.join(sourceRoot, dirSpec.srcDir);
     const destDirAbs = path.join(targetRoot, dirSpec.destDir);
-    copyFlatDir(srcDirAbs, destDirAbs, dirSpec.exclude || [], targetRoot, manifestObj);
+    if (dirSpec.recursive) {
+      for (const rel of copyTree(srcDirAbs, destDirAbs, dirSpec.exclude || [], targetRoot)) {
+        manifest.recordOwned(manifestObj, rel);
+      }
+    } else {
+      copyFlatDir(srcDirAbs, destDirAbs, dirSpec.exclude || [], targetRoot, manifestObj);
+    }
   }
 
   placeReaScaffold(
@@ -185,5 +227,6 @@ function place(sourceRoot, targetRoot, manifestObj, tool = 'claude') {
 
 module.exports = {
   LAYOUT,
+  copyTree,
   place,
 };
