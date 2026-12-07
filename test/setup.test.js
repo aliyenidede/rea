@@ -442,9 +442,7 @@ test('run(): a mid-run crash (ambiguous CLAUDE.md markers) throws, leaves no man
 // an old manifest that still lists it never deletes or rewrites the user file.
 // ---------------------------------------------------------------------------
 
-// Spelled in pieces so the plan's "no mention of the retired tool in src/test"
-// grep stays clean.
-const LEGACY_SETTINGS_REL = [['.', 'gem', 'ini'].join(''), 'settings.json'].join('/');
+const LEGACY_SETTINGS_REL = '.gemini/settings.json';
 
 test('run(): creates no legacy tool-settings dir on a clean host', () => {
   const targetRoot = makeTmpRoot();

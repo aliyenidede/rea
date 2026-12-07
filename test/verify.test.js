@@ -321,9 +321,9 @@ test('verify(): CLAUDE.md with its markers reversed (end before start) -> shims 
     // line between them — untouched. Net effect: MARKER_END now appears at
     // an earlier index in the file than MARKER_START.
     const reversed = original
-      .replace(MARKER_START, ' START ')
+      .replace(MARKER_START, '\u0000START\u0000')
       .replace(MARKER_END, MARKER_START)
-      .replace(' START ', MARKER_END);
+      .replace('\u0000START\u0000', MARKER_END);
     assert.ok(reversed.indexOf(MARKER_END) < reversed.indexOf(MARKER_START), 'sanity: markers are now reversed');
     fs.writeFileSync(claudeMdPath, reversed, 'utf8');
 

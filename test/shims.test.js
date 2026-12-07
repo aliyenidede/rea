@@ -140,9 +140,8 @@ test('(c) AGENTS.md managed block is created (byte-identical to templates/AGENTS
   }
 });
 
-// The directory a retired shim used to write into. Spelled in pieces so the
-// plan's "no mention of the retired tool in src/test" grep stays clean.
-const LEGACY_DIR = ['.', 'gem', 'ini'].join('');
+// The directory the retired Gemini shim used to write into.
+const LEGACY_DIR = '.gemini';
 
 test('writeShims creates no legacy tool-settings directory and leaves an existing user settings file there byte-identical', () => {
   const targetRoot = makeTmpRoot();
