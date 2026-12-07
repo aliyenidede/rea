@@ -487,6 +487,75 @@ test('place() copies a LAYOUT dirs entry with recursive: true as a tree and reco
   }
 });
 
-test('current LAYOUT entries stay flat (no recursive opt-in)', () => {
-  for (const d of LAYOUT.claude.dirs) assert.notEqual(d.recursive, true);
+test('flat LAYOUT dirs still copy only top-level files (subdirectories ignored)', () => {
+  const src = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'tree/top.md');
+    writeFile(src, 'tree/sub/nested.md');
+    fs.mkdirSync(path.join(src, 'templates', '.rea'), { recursive: true });
+    LAYOUT.__flatTest = {
+      dirs: [{ srcDir: 'tree', destDir: 'dest' }],
+      reaScaffoldSrcDir: 'templates/.rea',
+      reaScaffoldDestDir: '.rea',
+    };
+    const m = manifest.load(targetRoot);
+    place(src, targetRoot, m, '__flatTest');
+    assert.deepEqual(m.ownedFiles, ['dest/top.md']);
+    assert.equal(fs.existsSync(path.join(targetRoot, 'dest', 'sub')), false);
+  } finally {
+    delete LAYOUT.__flatTest;
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('copyTree() creates no directories for empty or fully-excluded source dirs', () => {
+  const src = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'ok.md');
+    fs.mkdirSync(path.join(src, 'empty'));
+    writeFile(src, 'onlyexcluded/README.md');
+    const dest = path.join(targetRoot, 'out');
+    const placed = copyTree(src, dest, ['README.md'], targetRoot);
+    assert.deepEqual(placed, ['out/ok.md']);
+    assert.deepEqual(fs.readdirSync(dest), ['ok.md']);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('copyTree() same-tree (dogfood) case leaves files intact and still returns them', () => {
+  const root = makeTmpRoot();
+  try {
+    writeFile(root, 'a.md', 'A');
+    writeFile(root, 'sub/b.md', 'B');
+    const placed = copyTree(root, root, [], root);
+    assert.deepEqual(placed, ['a.md', 'sub/b.md']);
+    assert.equal(fs.readFileSync(path.join(root, 'a.md'), 'utf8'), 'A');
+    assert.equal(fs.readFileSync(path.join(root, 'sub', 'b.md'), 'utf8'), 'B');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('copyTree() refuses a symlink planted at a NESTED destination subdirectory', (t) => {
+  const src = makeTmpRoot();
+  const outside = makeTmpRoot();
+  const targetRoot = makeTmpRoot();
+  try {
+    writeFile(src, 'SKILL.md', 's');
+    writeFile(src, 'references/a.md', 'a');
+    const dest = path.join(targetRoot, 'dest', 's');
+    fs.mkdirSync(dest, { recursive: true });
+    if (!createDirLinkOrSkip(t, outside, path.join(dest, 'references'))) return;
+    assert.throws(() => copyTree(src, dest, [], targetRoot));
+    assert.deepEqual(fs.readdirSync(outside), [], 'nothing may be written through the nested link');
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
 });

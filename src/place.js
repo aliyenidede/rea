@@ -59,10 +59,36 @@ const LAYOUT = {
 };
 
 /**
+ * The single guarded file-placement path. Copies `srcPath` to `destPath`
+ * (creating parent dirs lazily) and returns the destination as a
+ * forward-slash path relative to `targetRoot`.
+ */
+function placeFile(srcPath, destPath, targetRoot) {
+  // Refuse BEFORE any fs write if destPath escapes targetRoot — e.g. a
+  // planted directory symlink/junction at destPath's parent (or an ancestor
+  // of it) redirecting this write outside the project root (CWE-59).
+  // fs.mkdirSync/copyFileSync FOLLOW such a link and would write outside
+  // root; resolving containment first makes this throw before either op
+  // runs, so the outside target is never touched.
+  safePath.resolveInsideRoot(targetRoot, destPath);
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  // When sourceRoot === targetRoot (e.g. running the installer from a dev
+  // checkout against itself — the dogfood scenario), a LAYOUT entry like
+  // core -> core resolves srcPath and destPath to the SAME file.
+  // fs.copyFileSync() with equal source/dest can truncate or throw, so
+  // skip the physical copy in that case — but the file IS still owned
+  // (it is exactly the content this run would have placed), so it must
+  // still be reported for the manifest.
+  if (!safePath.isSamePath(srcPath, destPath)) {
+    fs.copyFileSync(srcPath, destPath);
+  }
+  return manifest.normalizeRelPath(destPath, targetRoot);
+}
+
+/**
  * Copies every file (non-recursive) directly inside `sourceDirAbs` to
- * `destDirAbs`, skipping names in `exclude`, creating parent dirs as
- * needed, and recording each destination path (relative to `targetRoot`)
- * in `manifestObj`.
+ * `destDirAbs`, skipping names in `exclude`, and records each destination
+ * path (relative to `targetRoot`) in `manifestObj`.
  */
 function copyFlatDir(sourceDirAbs, destDirAbs, exclude, targetRoot, manifestObj) {
   const entries = fs.readdirSync(sourceDirAbs, { withFileTypes: true });
@@ -70,43 +96,26 @@ function copyFlatDir(sourceDirAbs, destDirAbs, exclude, targetRoot, manifestObj)
     if (!entry.isFile() || exclude.includes(entry.name)) {
       continue;
     }
-    const srcPath = path.join(sourceDirAbs, entry.name);
-    const destPath = path.join(destDirAbs, entry.name);
-    // Refuse BEFORE any fs write if destPath escapes targetRoot — e.g. a
-    // planted directory symlink/junction at destDirAbs (or an ancestor of
-    // it) redirecting this write outside the project root (CWE-59).
-    // fs.mkdirSync/copyFileSync FOLLOW such a link and would write outside
-    // root; resolving containment first makes this throw before either op
-    // runs, so the outside target is never touched.
-    safePath.resolveInsideRoot(targetRoot, destPath);
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    // When sourceRoot === targetRoot (e.g. running the installer from a dev
-    // checkout against itself — the dogfood scenario), a LAYOUT entry like
-    // core -> core resolves srcPath and destPath to the SAME file.
-    // fs.copyFileSync() with equal source/dest can truncate or throw, so
-    // skip the physical copy in that case — but the file IS still owned
-    // (it is exactly the content this run would have placed), so it must
-    // still be recorded in the manifest.
-    if (!safePath.isSamePath(srcPath, destPath)) {
-      fs.copyFileSync(srcPath, destPath);
-    }
-    manifest.recordOwned(manifestObj, manifest.normalizeRelPath(destPath, targetRoot));
+    const rel = placeFile(
+      path.join(sourceDirAbs, entry.name),
+      path.join(destDirAbs, entry.name),
+      targetRoot
+    );
+    manifest.recordOwned(manifestObj, rel);
   }
 }
 
 /**
- * Recursively copies the tree under `sourceDirAbs` to `destDirAbs`. Every
- * directory creation and file write is preceded by safePath.resolveInsideRoot
- * (CWE-59 guard, per level). Symlinked SOURCE entries (file or dir) are
- * skipped explicitly — never followed. `exclude` names are skipped at every
- * depth. Entries are visited in sorted order so the result is deterministic.
+ * Recursively copies the tree under `sourceDirAbs` to `destDirAbs` via
+ * placeFile (CWE-59 guard per file; directories are created lazily, only when
+ * a file lands in them). Symlinked SOURCE entries (file or dir) are skipped
+ * explicitly — never followed. `exclude` names are skipped at every depth.
+ * Entries are visited in sorted order so the result is deterministic.
  * Returns the placed files as forward-slash paths relative to `targetRoot`
  * (suitable for manifest.recordOwned); it does not touch any manifest itself.
  */
 function copyTree(sourceDirAbs, destDirAbs, exclude, targetRoot) {
   const placed = [];
-  safePath.resolveInsideRoot(targetRoot, destDirAbs);
-  fs.mkdirSync(destDirAbs, { recursive: true });
   const entries = fs
     .readdirSync(sourceDirAbs, { withFileTypes: true })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -119,12 +128,7 @@ function copyTree(sourceDirAbs, destDirAbs, exclude, targetRoot) {
     if (entry.isDirectory()) {
       placed.push(...copyTree(srcPath, destPath, exclude, targetRoot));
     } else if (entry.isFile()) {
-      safePath.resolveInsideRoot(targetRoot, destPath);
-      // Same-path guard as copyFlatDir (sourceRoot === targetRoot dogfood).
-      if (!safePath.isSamePath(srcPath, destPath)) {
-        fs.copyFileSync(srcPath, destPath);
-      }
-      placed.push(manifest.normalizeRelPath(destPath, targetRoot));
+      placed.push(placeFile(srcPath, destPath, targetRoot));
     }
   }
   return placed;
