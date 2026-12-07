@@ -222,7 +222,7 @@ test('cli(["verify", "."]) with verify.js absent still degrades gracefully even 
 test('cli(["verify", brokenFixture]) returns 1 when an owned file is missing', () => {
   const targetRoot = buildHealthyFixture();
   try {
-    const ownedFile = path.join(targetRoot, '.claude', 'commands', 'rea-init.md');
+    const ownedFile = path.join(targetRoot, '.claude', 'skills', 'rea-init', 'SKILL.md');
     assert.ok(fs.existsSync(ownedFile), 'sanity: fixture has this owned file before deletion');
     fs.unlinkSync(ownedFile);
 

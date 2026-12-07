@@ -111,8 +111,8 @@ function captureConsole(fn) {
 /**
  * Builds a minimal fixture readev-tools source tree (mirroring the layout
  * place.js/shims.js/setup.js expect) under a fresh tmp dir:
- *   templates/commands/{a.md,b.md}
- *   templates/agents/x.md
+ *   templates/skills/{a,b}/SKILL.md
+ *   templates/skills/c/references/x.md
  *   core/{principles.md,craft-checklist.md,rea-schema.md}
  *   templates/.rea/{knowledge,decisions,sessions,plans}/README.md
  *   templates/AGENTS.md + templates/shims/{CLAUDE.md}
@@ -123,9 +123,9 @@ function captureConsole(fn) {
 function buildFixtureSourceRoot() {
   const fixtureRoot = makeTmpRoot('rea-setup-fixture-');
 
-  writeFile(fixtureRoot, 'templates/commands/a.md', '# command a\n');
-  writeFile(fixtureRoot, 'templates/commands/b.md', '# command b\n');
-  writeFile(fixtureRoot, 'templates/agents/x.md', '# agent x\n');
+  writeFile(fixtureRoot, 'templates/skills/a/SKILL.md', '# skill a\n');
+  writeFile(fixtureRoot, 'templates/skills/b/SKILL.md', '# skill b\n');
+  writeFile(fixtureRoot, 'templates/skills/c/references/x.md', '# reference x\n');
   writeFile(fixtureRoot, 'core/principles.md', '# principles\n');
   writeFile(fixtureRoot, 'core/craft-checklist.md', '# craft checklist\n');
   writeFile(fixtureRoot, 'core/rea-schema.md', '# rea schema\n');
@@ -149,7 +149,7 @@ function buildFixtureSourceRoot() {
 // test to keep this file's total tmp-dir/file-copy load down, since this
 // suite runs concurrently (as a separate process) alongside five other test
 // files. Cases 2 and 3 still build their OWN fixture, since they mutate it
-// (deleting templates/commands/b.md).
+// (deleting templates/skills/b/SKILL.md).
 let sharedReadonlyFixtureRoot;
 
 before(() => {
@@ -190,8 +190,8 @@ test('run(): first run with no manifest — places the set, creates the .rea sca
 
     // A redesign command is placed.
     assert.ok(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'rea-init.md')),
-      'expected the redesigned rea-init.md command to be placed'
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'rea-init', 'SKILL.md')),
+      'expected the redesigned rea-init skill to be placed'
     );
 
     // The .rea/ typed scaffold exists.
@@ -243,26 +243,26 @@ test('run(): second run after a template file is dropped prunes it via the manif
   try {
     // Run 1: both a.md and b.md are placed.
     const run1 = run(targetRoot, { sourceRoot: fixtureRoot });
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')));
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'a', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md')));
 
     // Shrink the template set: b.md no longer exists in the source.
-    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'commands', 'b.md'));
+    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'skills', 'b', 'SKILL.md'));
 
     // Run 2: b.md was owned last run, absent this run -> pruned via the diff.
     const run2 = run(targetRoot, { sourceRoot: fixtureRoot });
     assert.equal(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')),
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md')),
       false,
       'b.md must be pruned after being dropped from the template set'
     );
     assert.ok(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')),
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'a', 'SKILL.md')),
       'a.md must survive — it is still in the current template set'
     );
     assert.ok(
-      run2.pruned.includes('.claude/commands/b.md'),
-      'the pruned list returned from run() must name .claude/commands/b.md'
+      run2.pruned.includes('.claude/skills/b/SKILL.md'),
+      'the pruned list returned from run() must name .claude/skills/b/SKILL.md'
     );
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
@@ -286,12 +286,12 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
   try {
     // Run 1: both a.md and b.md are placed.
     run(targetRoot, { sourceRoot: fixtureRoot });
-    const bPath = path.join(targetRoot, '.claude', 'commands', 'b.md');
+    const bPath = path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md');
     assert.ok(fs.existsSync(bPath));
 
     // Shrink the template set: b.md no longer exists in the source, so run 2
     // will try to prune it.
-    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'commands', 'b.md'));
+    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'skills', 'b', 'SKILL.md'));
 
     // Simulate a locked/undeletable file (e.g. EBUSY/EPERM on Windows): make
     // rmSync throw only for b.md's resolved path, pass every other call
@@ -310,11 +310,11 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
     assert.ok(fs.existsSync(bPath), 'b.md must still exist on disk — the simulated delete failed');
     // ...and run() reports it in `failed`, not `pruned`.
     assert.ok(
-      run2.failed.includes('.claude/commands/b.md'),
-      'the failed list returned from run() must name .claude/commands/b.md'
+      run2.failed.includes('.claude/skills/b/SKILL.md'),
+      'the failed list returned from run() must name .claude/skills/b/SKILL.md'
     );
     assert.equal(
-      run2.pruned.includes('.claude/commands/b.md'),
+      run2.pruned.includes('.claude/skills/b/SKILL.md'),
       false,
       'a failed delete must not also be reported as pruned'
     );
@@ -329,8 +329,8 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
     // integration test's IO footprint down).
     const savedOwned = manifest.listOwned(manifest.load(targetRoot));
     assert.ok(
-      savedOwned.includes('.claude/commands/b.md'),
-      'the saved manifest must still list .claude/commands/b.md as owned after a failed delete, ' +
+      savedOwned.includes('.claude/skills/b/SKILL.md'),
+      'the saved manifest must still list .claude/skills/b/SKILL.md as owned after a failed delete, ' +
         'so the next run retries pruning it'
     );
   } finally {
@@ -347,7 +347,7 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
 
 test('place(): sourceRoot === targetRoot (running the installer against its own dev checkout) does not truncate or throw copying core/ onto itself', () => {
   // Uses the shared READ-ONLY fixture tree (never the real repo root —
-  // place() would otherwise write .claude/commands, .claude/agents and
+  // place() would otherwise write .claude/skills and
   // .rea/ scaffold files straight into this actual repository's working
   // tree) as BOTH source and target, reproducing the ADR 0001 dogfood
   // scenario in miniature: LAYOUT's `core -> core` entry means srcDirAbs
@@ -427,8 +427,8 @@ test('run(): a mid-run crash (ambiguous CLAUDE.md markers) throws, leaves no man
     // the expected placed files are present.
     const retryResult = run(targetRoot, { sourceRoot: fixtureRoot });
     assert.ok(fs.existsSync(manifestPath), 'the manifest must now exist after a successful retry');
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')));
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'a', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md')));
     assert.ok(retryResult.placed > 0);
   } finally {
     // fixtureRoot is the shared read-only fixture (cleaned up once, by the

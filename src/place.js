@@ -3,7 +3,7 @@
 /**
  * src/place.js — Placement module
  *
- * Copies the readev-tools source content (commands, agents, the core reference
+ * Copies the readev-tools source content (the Agent Skills tree, the core reference
  * trio, and the `.rea/` typed-memory scaffold) from the readev-tools package
  * root into a target host project, per a per-tool layout table, and records
  * every written path in the ownership manifest (src/manifest.js).
@@ -38,19 +38,14 @@ const safePath = require('./safe-path.js');
 
 /**
  * Per-tool host layout, as data. Each `dirs` entry is a flat (non-recursive)
- * source-dir -> host-dest-dir copy; `exclude` names are skipped. The
+ * source-dir -> host-dest-dir copy unless it sets `recursive: true`; `exclude` names are skipped. The
  * `.rea/` scaffold is handled separately (`reaScaffoldSrcDir`/`reaScaffoldDestDir`)
  * because it has "only add what's missing" semantics rather than a plain copy.
  */
 const LAYOUT = {
   claude: {
     dirs: [
-      { srcDir: 'templates/commands', destDir: '.claude/commands', exclude: ['README.md'] },
-      {
-        srcDir: 'templates/agents',
-        destDir: '.claude/agents',
-        exclude: ['README.md'],
-      },
+      { srcDir: 'templates/skills', destDir: '.claude/skills', exclude: ['README.md'], recursive: true },
       { srcDir: 'core', destDir: 'core', exclude: ['README.md'] },
     ],
     reaScaffoldSrcDir: 'templates/.rea',
@@ -188,7 +183,7 @@ function placeReaScaffold(sourceRoot, targetRoot, srcRelDir, destRelDir, manifes
 
 /**
  * Places the readev-tools source content into `targetRoot` per LAYOUT[tool]:
- * commands, agents (minus per-tool exclusions), the core reference trio,
+ * the skills tree (recursive), the core reference trio,
  * and the `.rea/` typed scaffold. Records every written path in
  * `manifestObj` (mutated). Returns `manifestObj`.
  */

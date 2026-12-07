@@ -99,7 +99,7 @@ function makeTmpRoot() {
 }
 
 /**
- * Places the full real template set (commands, agents, core trio, the `.rea/`
+ * Places the full real template set (skills, core trio, the `.rea/`
  * scaffold, and the AGENTS.md/CLAUDE.md shims) into a fresh temp
  * host, then persists the manifest to disk — a genuine healthy install, per
  * the module docstring above. Returns the temp host's absolute path.
@@ -179,7 +179,7 @@ test('verify(): healthy install -> ok:true, manifest/owned/core+scaffold/shims c
 test('verify(): a deleted owned file -> owned files present check fails, ok:false', () => {
   const targetRoot = buildHealthyFixture();
   try {
-    const ownedFile = path.join(targetRoot, '.claude', 'commands', 'rea-init.md');
+    const ownedFile = path.join(targetRoot, '.claude', 'skills', 'rea-init', 'SKILL.md');
     assert.ok(fs.existsSync(ownedFile), 'sanity: fixture has this owned file before deletion');
     fs.unlinkSync(ownedFile);
 
@@ -188,7 +188,7 @@ test('verify(): a deleted owned file -> owned files present check fails, ok:fals
     assert.equal(result.ok, false);
     const check = findCheck(result, 'owned files present');
     assert.equal(check.status, 'fail');
-    assert.match(check.detail, /\.claude\/commands\/rea-init\.md/);
+    assert.match(check.detail, /\.claude\/skills\/rea-init\/SKILL\.md/);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }

@@ -26,42 +26,41 @@ function listFiles(dirAbs) {
     .map((e) => e.name);
 }
 
-test('place() copies commands, agents (minus README.md), core trio, and the .rea scaffold; records the manifest', () => {
+/** Lists every file under `dirAbs` recursively, as forward-slash paths relative to it. */
+function listFilesRecursive(dirAbs, prefix = '') {
+  const out = [];
+  for (const e of fs.readdirSync(dirAbs, { withFileTypes: true })) {
+    if (e.isDirectory()) {
+      out.push(...listFilesRecursive(path.join(dirAbs, e.name), `${prefix}${e.name}/`));
+    } else if (e.isFile()) {
+      out.push(`${prefix}${e.name}`);
+    }
+  }
+  return out.sort();
+}
+
+test('place() copies the skills tree recursively (minus README.md), core trio, and the .rea scaffold; records the manifest', () => {
   const targetRoot = makeTmpRoot();
   try {
     const m = manifest.load(targetRoot);
     place(SOURCE_ROOT, targetRoot, m);
 
-    // --- commands: every templates/commands/* file EXCEPT README.md lands under .claude/commands/ ---
-    const sourceCommandFiles = listFiles(path.join(SOURCE_ROOT, 'templates', 'commands'));
-    assert.ok(sourceCommandFiles.length > 0, 'sanity: source commands dir is non-empty');
-    assert.ok(sourceCommandFiles.includes('README.md'), 'sanity: source commands dir has README.md');
-    for (const fileName of sourceCommandFiles) {
-      const destPath = path.join(targetRoot, '.claude', 'commands', fileName);
-      if (fileName === 'README.md') {
-        assert.equal(fs.existsSync(destPath), false, 'README.md must NOT be placed');
-      } else {
-        assert.ok(fs.existsSync(destPath), `expected ${destPath} to exist`);
-      }
-    }
-
-    // --- agents: every templates/agents/* file EXCEPT README.md ---
-    const sourceAgentFiles = listFiles(path.join(SOURCE_ROOT, 'templates', 'agents'));
-    assert.ok(sourceAgentFiles.includes('skill-writer.md'), 'sanity: source has skill-writer.md');
-    assert.ok(sourceAgentFiles.includes('README.md'), 'sanity: source agents dir has README.md');
-    for (const fileName of sourceAgentFiles) {
-      const destPath = path.join(targetRoot, '.claude', 'agents', fileName);
-      if (fileName === 'README.md') {
-        assert.equal(fs.existsSync(destPath), false, 'README.md must NOT be placed');
-      } else {
-        assert.ok(fs.existsSync(destPath), `expected ${destPath} to exist`);
-      }
-    }
-    // skill-writer-patterns.md explicitly IS placed under .claude/agents/
+    // --- skills: every file under templates/skills/ EXCEPT README.md lands under .claude/skills/ ---
+    const sourceSkillFiles = listFilesRecursive(path.join(SOURCE_ROOT, 'templates', 'skills'));
+    assert.ok(sourceSkillFiles.includes('README.md'), 'sanity: source skills dir has README.md');
     assert.ok(
-      fs.existsSync(path.join(targetRoot, '.claude', 'agents', 'skill-writer-patterns.md')),
-      'skill-writer-patterns.md must be placed under .claude/agents/'
+      sourceSkillFiles.includes('rea-execute/references/implementer.md'),
+      'sanity: source has a nested references/ file'
     );
+    const expectedSkillFiles = sourceSkillFiles.filter((f) => f !== 'README.md');
+    assert.deepEqual(
+      listFilesRecursive(path.join(targetRoot, '.claude', 'skills')),
+      expectedSkillFiles,
+      'placed skills tree must equal the source tree minus README.md'
+    );
+    // no standalone commands/agents placement remains
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude', 'commands')), false);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude', 'agents')), false);
 
     // --- core trio at host-root core/ (exactly the trio — no core/README.md) ---
     for (const fileName of ['principles.md', 'craft-checklist.md', 'rea-schema.md']) {
@@ -79,16 +78,11 @@ test('place() copies commands, agents (minus README.md), core trio, and the .rea
       'host core/ must contain exactly the trio'
     );
 
-    // --- source-tree README.md files must not ship into .claude/commands or .claude/agents ---
+    // --- source-tree README.md must not ship into .claude/skills ---
     assert.equal(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'README.md')),
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'README.md')),
       false,
-      'source-tree templates/commands/README.md must NOT be placed'
-    );
-    assert.equal(
-      fs.existsSync(path.join(targetRoot, '.claude', 'agents', 'README.md')),
-      false,
-      'source-tree templates/agents/README.md must NOT be placed'
+      'source-tree templates/skills/README.md must NOT be placed'
     );
 
     // --- .rea/ typed scaffold: the four typed dirs + their README.md ---
@@ -99,14 +93,9 @@ test('place() copies commands, agents (minus README.md), core trio, and the .rea
 
     // --- manifest recorded every placed path (relative, forward-slash) ---
     const owned = manifest.listOwned(m);
-    assert.ok(
-      owned.includes('.claude/agents/skill-writer-patterns.md'),
-      'manifest should record skill-writer-patterns.md'
-    );
-    assert.ok(
-      owned.includes('.claude/agents/skill-writer.md'),
-      'manifest should record .claude/agents/skill-writer.md'
-    );
+    for (const rel of expectedSkillFiles) {
+      assert.ok(owned.includes(`.claude/skills/${rel}`), `manifest should record .claude/skills/${rel}`);
+    }
     assert.ok(owned.includes('core/principles.md'), 'manifest should record core/principles.md');
     assert.ok(
       owned.includes('.rea/knowledge/README.md'),
@@ -115,24 +104,10 @@ test('place() copies commands, agents (minus README.md), core trio, and the .rea
     // source-tree README.md files (maintainer-facing) must never appear in the manifest
     assert.equal(owned.includes('core/README.md'), false, 'manifest must NOT record core/README.md');
     assert.equal(
-      owned.includes('.claude/commands/README.md'),
+      owned.includes('.claude/skills/README.md'),
       false,
-      'manifest must NOT record .claude/commands/README.md'
+      'manifest must NOT record .claude/skills/README.md'
     );
-    assert.equal(
-      owned.includes('.claude/agents/README.md'),
-      false,
-      'manifest must NOT record .claude/agents/README.md'
-    );
-    for (const fileName of sourceCommandFiles) {
-      if (fileName === 'README.md') {
-        continue;
-      }
-      assert.ok(
-        owned.includes(`.claude/commands/${fileName}`),
-        `manifest should record .claude/commands/${fileName}`
-      );
-    }
     // no absolute / backslash paths ever recorded
     for (const relPath of owned) {
       assert.equal(path.isAbsolute(relPath), false, `${relPath} must not be absolute`);
@@ -231,9 +206,8 @@ test('place() is idempotent — safe to run twice on the same targetRoot', () =>
     const originalReadmeMtimeMs = fs.statSync(readmePath).mtimeMs;
 
     // a normal placed file, dirtied so we can prove run 2 overwrites it cleanly
-    const commandFiles = listFiles(path.join(targetRoot, '.claude', 'commands'));
-    assert.ok(commandFiles.length > 0, 'sanity: at least one command file placed on run 1');
-    const commandPath = path.join(targetRoot, '.claude', 'commands', commandFiles[0]);
+    const commandPath = path.join(targetRoot, '.claude', 'skills', 'rea-execute', 'references', 'implementer.md');
+    assert.ok(fs.existsSync(commandPath), 'sanity: a nested skill file placed on run 1');
     const originalCommandContent = fs.readFileSync(commandPath, 'utf8');
     fs.writeFileSync(commandPath, 'stale content that must be overwritten\n', 'utf8');
 
@@ -256,7 +230,7 @@ test('place() is idempotent — safe to run twice on the same targetRoot', () =>
       'scaffold README.md must not be rewritten on a second run (dir is now non-empty)'
     );
 
-    // (d) a normal .claude/commands/*.md file is overwritten cleanly back to the source content
+    // (d) a normal nested .claude/skills/**/*.md file is overwritten cleanly back to the source content
     assert.equal(fs.readFileSync(commandPath, 'utf8'), originalCommandContent);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
@@ -297,7 +271,7 @@ test(
       assert.throws(() => place(SOURCE_ROOT, root, m), /Refusing to resolve/);
 
       // The outside target place() would have written into (via the
-      // junction) must be completely untouched: no `commands`/`agents`
+      // junction) must be completely untouched: no `skills`
       // subdirs, no files — the containment guard must fire BEFORE the
       // first fs.mkdirSync/copyFileSync, not after.
       assert.deepEqual(
