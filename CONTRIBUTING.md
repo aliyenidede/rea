@@ -10,11 +10,9 @@ git clone https://github.com/aliyenidede/rea.git
 cd rea
 # nothing to install for the installer itself — zero runtime deps, and tests use node:test
 # (built into Node >=18), so npm test works with no npm install step
-pip install -e ".[dev]"   # only needed if you're touching the frozen rea-dev Python shim (rea/, tests/)
 ```
 
-Requires Node.js **>=20** (see `engines` in `package.json`). Python 3.11+ is only needed for the
-`rea/`/`tests/` shim.
+Requires Node.js **>=20** (see `engines` in `package.json`).
 
 ## Running the test suite
 
@@ -25,17 +23,6 @@ npm test          # node --test --test-concurrency=1 test/*.test.js
 Run it **serially** — `--test-concurrency=1` is not optional. Some tests swap sibling modules on
 disk (e.g. stubbing `src/place.js` for a `src/setup.js` test) and will corrupt each other's state
 under concurrency. Don't drop the flag when running a subset of tests either.
-
-If you touch `rea/` or `tests/` (the frozen Python shim):
-
-```bash
-ruff check .
-ruff format --check .
-pytest
-```
-
-`ruff` is pinned in `pyproject.toml`'s `[project.optional-dependencies].dev` so CI is
-deterministic — don't upgrade it casually.
 
 ## Try the installer without publishing
 
@@ -103,7 +90,6 @@ core/                   # tool-agnostic content shipped to hosts: principles, cr
 templates/              # what the installer places: AGENTS.md, per-tool shims, .rea/ scaffold
   commands/              # the slash commands (the product)
   agents/                # agent prompts + skill-writer-patterns.md
-rea/, tests/            # frozen rea-dev 0.7.3 Python shim (PyPI signpost only, no new features)
 docs/                   # adopter-facing docs (README, FAQ) + docs/decisions/ (public ADRs)
 ```
 

@@ -60,9 +60,6 @@ One methodology, two products:
   repo, vendors `core/` as a one-way dependency (see
   [docs/decisions/0001-distribution-and-rollback.md](docs/decisions/0001-distribution-and-rollback.md)).
 
-`rea-dev` on PyPI is the retired Python CLI this project started as. Frozen at 0.7.3 (signpost —
-installs nothing); `rea/` and `tests/` are its source and stay only for that.
-
 **Cross-tool reach — state it per layer, never flatly.** The methodology layer (`AGENTS.md` + the
 `.rea/` schema) ports to every tool today; the skill-files (commands + agents) are shared markdown
 but first-class only on markdown-command tools (Claude Code, oh-my-pi) — TOML tools (Gemini, Codex)
@@ -78,8 +75,6 @@ what was decided and why.
 ## Tech stack
 
 - **Node.js ≥20** — the installer (`src/`, CommonJS, zero runtime deps), tested with `node:test`.
-- **Python 3.11+ / Typer / setuptools / pytest / ruff** — the frozen `rea-dev` shim only. No new
-  features land here.
 
 ## Architecture rules
 
@@ -111,17 +106,13 @@ what was decided and why.
    `chore/*`, `docs/*`, `hotfix/*`), open a PR to `main`, merge once the `test` check passes — main's
    protection requires it. `staging` exists but has been dormant since 2026-04.
 
-7. **Versioning** — `package.json` holds the released version (npm, semver). `pyproject.toml` is
-   frozen at 0.7.3 (signpost — installs nothing); bump it only if PyPI ever needs another
-   deprecation notice.
+7. **Versioning** — `package.json` holds the released version (npm, semver).
 
 ## Commands
 
 ```bash
 npm test                          # node --test --test-concurrency=1 test/*.test.js (serial: some
                                   # tests swap sibling modules on disk)
-pytest                            # the frozen Python shim
-ruff check . && ruff format .     # lint + format (ruff is pinned in [dev] so CI is deterministic)
 
 node bin/readev-tools.js setup .  # run the installer from source, no publish needed
 npx readev-tools setup|verify|migrate <project>   # the published entry points
@@ -142,7 +133,6 @@ core/                 # tool-agnostic foundation shipped to hosts: principles, c
 templates/            # what the installer places: AGENTS.md, per-tool shims, .rea/ scaffold
   commands/           # the nine slash commands — the product
   agents/             # agent prompts + skill-writer-patterns.md
-rea/, tests/          # frozen rea-dev 0.7.3 Python shim (legacy templates live under rea/templates/)
 docs/                 # public decision record (docs/decisions/); maintainer's roadmap and
                       # research notes stay local, gitignored
 .rea/                 # this project's own memory graph (dogfooded), gitignored — kept local like
