@@ -157,8 +157,8 @@ test('parseArgs(["verify"]) defaults target to process.cwd()', () => {
   assert.deepEqual(parsed, { verb: 'verify', target: process.cwd() });
 });
 
-test('cli() rejects the removed one-time-transition verb as unknown — usage lists only setup and verify', () => {
-  const removedVerb = ['mi', 'grate'].join('');
+test('cli() rejects the removed migrate verb as unknown — usage lists only setup and verify', () => {
+  const removedVerb = 'migrate';
   const { result, err } = captureConsole(() => cliModule.cli([removedVerb, '/tmp/x']));
   assert.equal(result, 1);
   assert.match(err, /usage/i);
