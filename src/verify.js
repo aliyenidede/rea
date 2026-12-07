@@ -35,18 +35,14 @@
  *                           scaffold dir deleted/replaced between the
  *                           existence check and the stat (a TOCTOU race) is
  *                           treated as missing rather than throwing.
- *   4. shims intact      - for each manifest shimRegions[] entry, branch on
- *                           its recorded `marker` (never on the filename): a
- *                           `'readev-tools'` entry (a markdown shim — CLAUDE.md
- *                           or AGENTS.md) still contains both managed markers,
+ *   4. shims intact      - for each manifest shimRegions[] entry, each
+ *                           entry (a markdown shim — CLAUDE.md or AGENTS.md) still contains both managed markers,
  *                           correctly ordered (start strictly before end —
  *                           a reversed pair is not treated as intact), and —
  *                           only when its managed body is a single line (a
  *                           pointer shim like CLAUDE.md, never AGENTS.md's
  *                           own multi-line body) — that line is
- *                           `@AGENTS.md`; a `'context.fileName'` entry (the
- *                           Gemini JSON shim) still has 'AGENTS.md' inside an
- *                           array at context.fileName. A malformed
+ *                           `@AGENTS.md`. A malformed
  *                           shimRegions[] entry (not an object, or missing a
  *                           string file/marker) is reported as its own
  *                           problem line rather than throwing.
@@ -251,37 +247,6 @@ function checkMarkdownShimRegion(targetRoot, relFile) {
 }
 
 /**
- * Validates the Gemini JSON shim region (a manifest shimRegions[] entry
- * whose marker is 'context.fileName' — .gemini/settings.json). Returns
- * `null` when intact, or a human-readable problem string otherwise.
- */
-function checkGeminiShimRegion(targetRoot, relFile) {
-  let absPath;
-  try {
-    absPath = safePath.resolveInsideRoot(targetRoot, relFile);
-  } catch (err) {
-    return `${relFile}: unresolvable (${err.message})`;
-  }
-  if (!fs.existsSync(absPath)) {
-    return `${relFile}: file is missing`;
-  }
-
-  let settings;
-  try {
-    settings = JSON.parse(fs.readFileSync(absPath, 'utf8'));
-  } catch (err) {
-    return `${relFile}: not valid JSON (${err.message})`;
-  }
-
-  const fileName = settings && settings.context && settings.context.fileName;
-  if (!Array.isArray(fileName) || !fileName.includes('AGENTS.md')) {
-    return `${relFile}: context.fileName does not include "AGENTS.md"`;
-  }
-
-  return null;
-}
-
-/**
  * Checks every manifest shimRegions[] entry, branching per-entry on its
  * recorded `marker` value (never on the filename). Returns {status, detail}
  * for the single 'shims intact' check.
@@ -308,14 +273,9 @@ function checkShimsIntact(targetRoot, shimRegions) {
       continue;
     }
 
-    let problem;
-    if (region.marker === 'context.fileName') {
-      problem = checkGeminiShimRegion(targetRoot, region.file);
-    } else {
-      // Every other recorded marker value is a markdown marker-block shim
-      // (currently always 'readev-tools' — CLAUDE.md/AGENTS.md).
-      problem = checkMarkdownShimRegion(targetRoot, region.file);
-    }
+    // Every recorded region is a markdown marker-block shim (CLAUDE.md /
+    // AGENTS.md).
+    const problem = checkMarkdownShimRegion(targetRoot, region.file);
     if (problem) {
       problems.push(problem);
     }

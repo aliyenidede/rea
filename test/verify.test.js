@@ -100,7 +100,7 @@ function makeTmpRoot() {
 
 /**
  * Places the full real template set (commands, agents, core trio, the `.rea/`
- * scaffold, and the AGENTS.md/CLAUDE.md/.gemini shims) into a fresh temp
+ * scaffold, and the AGENTS.md/CLAUDE.md shims) into a fresh temp
  * host, then persists the manifest to disk — a genuine healthy install, per
  * the module docstring above. Returns the temp host's absolute path.
  */
@@ -222,28 +222,19 @@ test('verify(): CLAUDE.md with its markers stripped -> shims intact check fails'
 });
 
 // ---------------------------------------------------------------------------
-// Case (d): .gemini/settings.json missing AGENTS.md from context.fileName ->
-// fail.
+// Case (d): a healthy host records exactly the two markdown shim regions and
+// verify reports both intact (no JSON-shim region exists any more).
 // ---------------------------------------------------------------------------
 
-test('verify(): .gemini/settings.json missing AGENTS.md from context.fileName -> shims intact check fails', () => {
+test('verify(): a healthy host records exactly the AGENTS.md and CLAUDE.md shim regions, both intact', () => {
   const targetRoot = buildHealthyFixture();
   try {
-    const settingsPath = path.join(targetRoot, '.gemini', 'settings.json');
-    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    assert.ok(
-      settings.context.fileName.includes('AGENTS.md'),
-      'sanity: the fixture actually had AGENTS.md in context.fileName before rewriting'
-    );
-    settings.context.fileName = ['GEMINI.md'];
-    fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+    const regions = manifest.load(targetRoot).shimRegions.map((r) => r.file).sort();
+    assert.deepEqual(regions, ['AGENTS.md', 'CLAUDE.md']);
 
-    const result = verify(targetRoot);
-
-    assert.equal(result.ok, false);
-    const check = findCheck(result, 'shims intact');
-    assert.equal(check.status, 'fail');
-    assert.match(check.detail, /\.gemini\/settings\.json/);
+    const check = findCheck(verify(targetRoot), 'shims intact');
+    assert.equal(check.status, 'pass');
+    assert.match(check.detail, /2 shim region\(s\) intact/);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }

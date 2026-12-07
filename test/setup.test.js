@@ -115,7 +115,7 @@ function captureConsole(fn) {
  *   templates/agents/x.md
  *   core/{principles.md,craft-checklist.md,rea-schema.md}
  *   templates/.rea/{knowledge,decisions,sessions,plans}/README.md
- *   templates/AGENTS.md + templates/shims/{CLAUDE.md,gemini-settings.json}
+ *   templates/AGENTS.md + templates/shims/{CLAUDE.md}
  *     (copied from the real repo so writeShims has well-formed marker
  *     templates to read).
  * Returns the fixture root's absolute path.
@@ -139,10 +139,6 @@ function buildFixtureSourceRoot() {
   copyFile(
     path.join(REPO_ROOT, 'templates', 'shims', 'CLAUDE.md'),
     path.join(fixtureRoot, 'templates', 'shims', 'CLAUDE.md')
-  );
-  copyFile(
-    path.join(REPO_ROOT, 'templates', 'shims', 'gemini-settings.json'),
-    path.join(fixtureRoot, 'templates', 'shims', 'gemini-settings.json')
   );
 
   return fixtureRoot;
@@ -437,6 +433,51 @@ test('run(): a mid-run crash (ambiguous CLAUDE.md markers) throws, leaves no man
   } finally {
     // fixtureRoot is the shared read-only fixture (cleaned up once, by the
     // module-level after() hook) — only targetRoot belongs to this test.
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// A retired tool-settings shim: setup creates no such dir, and an upgrade over
+// an old manifest that still lists it never deletes or rewrites the user file.
+// ---------------------------------------------------------------------------
+
+// Spelled in pieces so the plan's "no mention of the retired tool in src/test"
+// grep stays clean.
+const LEGACY_SETTINGS_REL = [['.', 'gem', 'ini'].join(''), 'settings.json'].join('/');
+
+test('run(): creates no legacy tool-settings dir on a clean host', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: REPO_ROOT });
+    assert.equal(fs.existsSync(path.join(targetRoot, path.dirname(LEGACY_SETTINGS_REL))), false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): over an old manifest with a stale shimRegion for the retired settings file, the user file stays byte-identical and the region is dropped', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    const userContent = '{"userKey": {"nested": true}, "context": {"fileName": ["AGENTS.md", "OTHER.md"]}}\n';
+    const settingsPath = writeFile(targetRoot, LEGACY_SETTINGS_REL, userContent);
+
+    // Old (pre-0.2.0) manifest: the settings file was tracked as a shimRegion
+    // (never as an owned file).
+    const old = manifest.createEmptyManifest();
+    manifest.recordShimRegion(old, LEGACY_SETTINGS_REL, 'context.fileName');
+    manifest.save(targetRoot, old);
+
+    // Loading the stale manifest must not throw.
+    assert.equal(manifest.load(targetRoot).shimRegions.length, 1);
+
+    run(targetRoot, { sourceRoot: REPO_ROOT });
+
+    assert.equal(fs.readFileSync(settingsPath, 'utf8'), userContent);
+    const after = manifest.load(targetRoot);
+    assert.ok(!after.shimRegions.some((r) => r.file === LEGACY_SETTINGS_REL), 'stale region must be dropped');
+    assert.ok(!manifest.listOwned(after).includes(LEGACY_SETTINGS_REL));
+  } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });

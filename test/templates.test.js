@@ -42,7 +42,7 @@ function makeTmpRoot() {
 
 /**
  * Places the full real template set (commands, agents, core trio, the `.rea/`
- * scaffold, and the AGENTS.md/CLAUDE.md/.gemini shims) into a fresh temp
+ * scaffold, and the AGENTS.md/CLAUDE.md shims) into a fresh temp
  * host, mirroring src/setup.js's real call order (place() then writeShims(),
  * both against the same manifest). Returns the temp host's absolute path.
  */

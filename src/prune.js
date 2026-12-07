@@ -95,7 +95,6 @@ const DENY_FILES = [
   '.rea/lessons.md', // legacy (pre-typed-memory) lessons file
   'CLAUDE.md',
   '.claude/settings.json',
-  '.gemini/settings.json', // shims module only ever merges into this file
 ];
 
 /**

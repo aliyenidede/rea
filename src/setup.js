@@ -88,8 +88,8 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
   const current = manifest.createEmptyManifest();
   place(sourceRoot, targetRoot, current, HOST_LAYOUT.tool);
 
-  // 3. Shims (AGENTS.md / CLAUDE.md managed blocks + the Gemini settings
-  // merge) also record into the same fresh manifest.
+  // 3. Shims (AGENTS.md / CLAUDE.md managed blocks) also record into the
+  // same fresh manifest.
   writeShims(sourceRoot, targetRoot, current);
 
   const currentOwned = manifest.listOwned(current);

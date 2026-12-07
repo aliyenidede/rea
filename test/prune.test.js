@@ -545,30 +545,3 @@ test('a symlink/junction inside root pointing at root ITSELF: the owned link is 
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
-
-// --- FIX 6 (CRITICAL, cross-module): protect .gemini/settings.json ---------
-// The shims module writes .gemini/settings.json as a user file it only ever
-// merges into; it must never be pruned.
-
-test('FIX6: .gemini/settings.json survives even if wrongly passed in as owned-but-removed', () => {
-  const targetRoot = makeTmpRoot();
-  try {
-    const geminiSettings = writeFile(targetRoot, '.gemini/settings.json', '{"userSetting": true}');
-
-    const { deleted } = prune({
-      targetRoot,
-      previouslyOwned: ['.gemini/settings.json'],
-      currentOwned: [],
-    });
-
-    assert.equal(fs.existsSync(geminiSettings), true, '.gemini/settings.json must never be pruned');
-    assert.deepEqual(deleted, []);
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('isProtected() blocks .gemini/settings.json and DENY_FILES exports it', () => {
-  assert.equal(isProtected('.gemini/settings.json'), true);
-  assert.ok(DENY_FILES.includes('.gemini/settings.json'));
-});

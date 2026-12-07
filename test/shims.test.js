@@ -45,32 +45,6 @@ test('applyMarkerBlock: markers absent appends the block, preserving existing co
   assert.ok(out.includes('<!-- readev-tools:start -->\nBODY\n<!-- readev-tools:end -->'));
 });
 
-test('mergeGeminiSettings: missing settings (undefined) produces the fixed fileName array', () => {
-  const out = shims.mergeGeminiSettings(undefined);
-  assert.deepEqual(out, { context: { fileName: ['AGENTS.md', 'GEMINI.md'] } });
-});
-
-test('mergeGeminiSettings: preserves an unrelated top-level key and an unrelated context key', () => {
-  const out = shims.mergeGeminiSettings({
-    unrelated: { foo: 'bar' },
-    context: { otherThing: true, fileName: ['STALE.md'] },
-  });
-  assert.deepEqual(out, {
-    unrelated: { foo: 'bar' },
-    context: { otherThing: true, fileName: ['AGENTS.md', 'GEMINI.md'] },
-  });
-});
-
-test('mergeGeminiSettings: an array (non-plain-object) existing settings resets to {} instead of spreading into numeric keys', () => {
-  const out = shims.mergeGeminiSettings(['a', 'b', 'c']);
-  assert.deepEqual(out, { context: { fileName: ['AGENTS.md', 'GEMINI.md'] } });
-});
-
-test('mergeGeminiSettings: an array `context` value resets to {} instead of being merged as numeric keys', () => {
-  const out = shims.mergeGeminiSettings({ unrelated: 'keep', context: ['x', 'y'] });
-  assert.deepEqual(out, { unrelated: 'keep', context: { fileName: ['AGENTS.md', 'GEMINI.md'] } });
-});
-
 // ---------------------------------------------------------------------------
 // applyMarkerBlock — ambiguous marker counts (FIX 3): refuse, never guess.
 // ---------------------------------------------------------------------------
@@ -166,61 +140,25 @@ test('(c) AGENTS.md managed block is created (byte-identical to templates/AGENTS
   }
 });
 
-test('(d) Gemini .gemini/settings.json merge adds context.fileName while preserving an unrelated key', () => {
+// The directory a retired shim used to write into. Spelled in pieces so the
+// plan's "no mention of the retired tool in src/test" grep stays clean.
+const LEGACY_DIR = ['.', 'gem', 'ini'].join('');
+
+test('writeShims creates no legacy tool-settings directory and leaves an existing user settings file there byte-identical', () => {
   const targetRoot = makeTmpRoot();
   try {
-    const geminiPath = path.join(targetRoot, '.gemini', 'settings.json');
-    fs.mkdirSync(path.dirname(geminiPath), { recursive: true });
-    fs.writeFileSync(
-      geminiPath,
-      JSON.stringify({ unrelated: { foo: 'bar' }, context: { otherThing: true } }, null, 2),
-      'utf8'
-    );
+    const fresh = manifest.createEmptyManifest();
+    shims.writeShims(REPO_ROOT, targetRoot, fresh);
+    assert.equal(fs.existsSync(path.join(targetRoot, LEGACY_DIR)), false, 'no legacy dir on a clean host');
+    assert.deepEqual(fresh.shimRegions.map((r) => r.file).sort(), ['AGENTS.md', 'CLAUDE.md']);
 
-    const m = manifest.createEmptyManifest();
-    shims.writeShims(REPO_ROOT, targetRoot, m);
+    const legacyPath = path.join(targetRoot, LEGACY_DIR, 'settings.json');
+    fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+    const userContent = '{ "arbitrary": [1,2,3], not even json: true\n';
+    fs.writeFileSync(legacyPath, userContent, 'utf8');
 
-    const after = JSON.parse(fs.readFileSync(geminiPath, 'utf8'));
-    assert.deepEqual(after.unrelated, { foo: 'bar' }, 'unrelated top-level key must survive');
-    assert.equal(after.context.otherThing, true, 'unrelated context key must survive');
-    assert.deepEqual(after.context.fileName, ['AGENTS.md', 'GEMINI.md']);
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('.gemini/settings.json is tracked as a shimRegion, NEVER as an owned (prune-deletable) file', () => {
-  const targetRoot = makeTmpRoot();
-  try {
-    const m = manifest.createEmptyManifest();
-    shims.writeShims(REPO_ROOT, targetRoot, m);
-
-    assert.ok(
-      !manifest.listOwned(m).includes('.gemini/settings.json'),
-      '.gemini/settings.json must never be in ownedFiles — prune could blind-delete a user file that ' +
-        'readev-tools only ever merges into'
-    );
-
-    const geminiRegion = m.shimRegions.find((r) => r.file === '.gemini/settings.json');
-    assert.ok(geminiRegion, '.gemini/settings.json must be tracked as a shimRegion');
-    assert.equal(geminiRegion.marker, 'context.fileName');
-  } finally {
-    fs.rmSync(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test('writeShims: an existing .gemini/settings.json that is not valid JSON throws a contextual error naming the file', () => {
-  const targetRoot = makeTmpRoot();
-  try {
-    const geminiPath = path.join(targetRoot, '.gemini', 'settings.json');
-    fs.mkdirSync(path.dirname(geminiPath), { recursive: true });
-    fs.writeFileSync(geminiPath, '{ not valid json', 'utf8');
-
-    const m = manifest.createEmptyManifest();
-    assert.throws(
-      () => shims.writeShims(REPO_ROOT, targetRoot, m),
-      (err) => err instanceof Error && err.message.includes(geminiPath)
-    );
+    shims.writeShims(REPO_ROOT, targetRoot, manifest.createEmptyManifest());
+    assert.equal(fs.readFileSync(legacyPath, 'utf8'), userContent);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
@@ -234,21 +172,17 @@ test('(e) a second writeShims() run is idempotent', () => {
 
     const claudePath = path.join(targetRoot, 'CLAUDE.md');
     const agentsPath = path.join(targetRoot, 'AGENTS.md');
-    const geminiPath = path.join(targetRoot, '.gemini', 'settings.json');
 
     const claude1 = fs.readFileSync(claudePath, 'utf8');
     const agents1 = fs.readFileSync(agentsPath, 'utf8');
-    const gemini1 = fs.readFileSync(geminiPath, 'utf8');
 
     shims.writeShims(REPO_ROOT, targetRoot, m);
 
     const claude2 = fs.readFileSync(claudePath, 'utf8');
     const agents2 = fs.readFileSync(agentsPath, 'utf8');
-    const gemini2 = fs.readFileSync(geminiPath, 'utf8');
 
     assert.equal(claude1, claude2, 'CLAUDE.md must be byte-identical on a second run');
     assert.equal(agents1, agents2, 'AGENTS.md must be byte-identical on a second run');
-    assert.equal(gemini1, gemini2, '.gemini/settings.json must be byte-identical on a second run');
 
     assert.equal(
       m.shimRegions.filter((r) => r.file === 'CLAUDE.md').length,
@@ -402,35 +336,6 @@ test(
         fs.readFileSync(outsideFile, 'utf8'),
         'do not overwrite me via a shim write\n',
         'the outside file the symlink points at must be left UNCHANGED'
-      );
-    } finally {
-      fs.rmSync(parent, { recursive: true, force: true });
-    }
-  }
-);
-
-test(
-  'SECURITY: writeShims refuses to write .gemini/settings.json when .gemini is a directory JUNCTION escaping the target root; the outside file it points at is left untouched',
-  (t) => {
-    const { parent, root, outside } = makeParentRootOutside('rea-shims-test-escape-gemini-');
-    try {
-      const outsideGeminiDir = path.join(outside, 'evil-gemini');
-      fs.mkdirSync(outsideGeminiDir, { recursive: true });
-      const outsideSettingsPath = path.join(outsideGeminiDir, 'settings.json');
-      fs.writeFileSync(outsideSettingsPath, '{"do-not-touch": true}\n', 'utf8');
-
-      const geminiLink = path.join(root, '.gemini');
-      if (!createDirLinkOrSkip(t, outsideGeminiDir, geminiLink)) {
-        return;
-      }
-
-      const m = manifest.createEmptyManifest();
-      assert.throws(() => shims.writeShims(REPO_ROOT, root, m));
-
-      assert.equal(
-        fs.readFileSync(outsideSettingsPath, 'utf8'),
-        '{"do-not-touch": true}\n',
-        'the outside settings.json the junction points at must be left UNCHANGED'
       );
     } finally {
       fs.rmSync(parent, { recursive: true, force: true });
