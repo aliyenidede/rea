@@ -307,3 +307,40 @@ test('load() throws naming the valid values when the saved tools field is not on
     }
   }
 });
+
+// --- manifest shape validation (plan 0014 U8) -------------------------------
+
+function writeRawManifest(root, raw) {
+  fs.mkdirSync(path.join(root, '.rea'), { recursive: true });
+  fs.writeFileSync(path.join(root, manifest.MANIFEST_REL_PATH), raw);
+}
+
+test('load(): a literal null or array manifest throws a clean error', () => {
+  for (const raw of ['null', '[]', '[1]', '"str"', '3']) {
+    const root = makeTmpRoot();
+    try {
+      writeRawManifest(root, raw);
+      assert.throws(() => manifest.load(root), /not a JSON object/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('load(): non-string ownedFiles entries are dropped; shimRegions stays an array for verify to judge', () => {
+  const root = makeTmpRoot();
+  try {
+    writeRawManifest(
+      root,
+      JSON.stringify({
+        ownedFiles: [null, 1, {}, 'core/a.md', ['x']],
+        shimRegions: [null, 'x', { file: 'AGENTS.md' }, { file: 'AGENTS.md', marker: 'readev-tools' }, { file: 3, marker: 'm' }],
+      })
+    );
+    const loaded = manifest.load(root);
+    assert.deepEqual(loaded.ownedFiles, ['core/a.md']);
+    assert.ok(Array.isArray(loaded.shimRegions));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

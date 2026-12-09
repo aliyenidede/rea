@@ -618,3 +618,18 @@ test('run(): with no flag and no saved choice it uses injected detection and rep
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
+
+test('run(): a manifest with non-string ownedFiles entries does not half-apply the install', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"ownedFiles":[null,1]}');
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.ok(manifest.load(targetRoot).ownedFiles.every((f) => typeof f === 'string'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), 'null');
+    assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }), /not a JSON object/);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});

@@ -142,9 +142,17 @@ function load(targetRoot, { lenientTools = false } = {}) {
   } catch (err) {
     throw new Error(`Manifest at ${manifestPath} is not valid JSON: ${err.message}`);
   }
-  if (!Array.isArray(parsed.ownedFiles)) {
-    parsed.ownedFiles = [];
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Manifest at ${manifestPath} is not a JSON object`);
   }
+  // Drop ill-typed entries up front: a hostile or corrupt manifest must never
+  // reach prune (after files were already written) as a TypeError.
+  parsed.ownedFiles = Array.isArray(parsed.ownedFiles)
+    ? parsed.ownedFiles.filter((entry) => typeof entry === 'string')
+    : [];
+  // shimRegions entries are NOT filtered: no write path reads the loaded
+  // value (setup records into a fresh manifest) and verify reports a malformed
+  // entry as its own failing check, which silent dropping would hide.
   if (!Array.isArray(parsed.shimRegions)) {
     parsed.shimRegions = [];
   }
