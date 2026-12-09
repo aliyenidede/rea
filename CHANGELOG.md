@@ -6,6 +6,65 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.2.0] - Unreleased
+
+Most of the old slash-command and agent surface duplicated what AI CLIs now ship built in. This
+release keeps what they do not have: the typed `.rea/` project memory and the spec, plan and todo
+dependency graph in plain repo files. That core now ships as portable Agent Skills (`SKILL.md`).
+
+### Added
+
+- Six Agent Skills (`rea-init`, `rea-grill`, `rea-plan`, `rea-execute`, `rea-wrap`, `rea-tidy`),
+  placed into `.claude/skills/` and/or `.agents/skills/`. Claude Code reads the first; Codex reads
+  the second; OpenCode and omp read both.
+- `setup --tools=claude|agents|claude,agents` picks the install targets. The choice is saved in the
+  manifest and reused on later runs; deselecting a target prunes its skills. `--tools` also
+  repairs an invalid saved choice.
+- Target detection when neither `--tools` nor a saved choice exists: `setup` looks for the `claude`,
+  `codex`, `opencode` and `omp` binaries on `PATH` and for `.claude/`, `.codex/`, `.opencode/` and
+  `.omp/` in the project. If nothing is found it installs both targets. `setup` never prompts.
+- `INSTALL.md`: a short guide an AI agent can follow from a GitHub link to install, verify and
+  start `rea-init`, so the user does not need a terminal.
+- `verify` checks the skills layout, including each skill's `references/` files.
+- `setup` and `verify` print the targets they used and any paths they refused.
+
+### Changed
+
+- `rea-init` runs the quick tier only.
+- The skills hand the reviewer and worker prompts kept in each skill's `references/` to the host's
+  subagents. A host without subagents follows them inline, and the skill says the self-review is
+  weaker than an independent one.
+- `setup` owns only the exact `core/` files it ships, not the whole `core/` directory.
+
+### Removed
+
+**Breaking.**
+
+- The nine slash commands are replaced by the six skills above. `rea-ship`, `rea-fix` and
+  `rea-write-skill` are dropped.
+- All custom agent definitions, including `debugger`, `explorer` and `skill-writer`. The reviewer,
+  scanner, implementer, dispatcher and plan-validator prompts now live in the owning skill's
+  `references/`.
+- The `migrate` verb and the `--dry-run` flag, with the 0.7.x `rea-dev` migration code behind them.
+- The `.gemini/settings.json` shim. Gemini CLI users point their tool at `AGENTS.md` themselves.
+- The Python `rea-dev` PyPI shim.
+- The `rea-init --full` tier.
+
+### Security
+
+- Prune deletes only regular files under installer-owned prefixes or exact shipped `core/` files.
+  It refuses directories, symlinks, protected paths and their ancestors.
+- The manifest temp file is contained against symlink planting, and is removed if a save fails.
+- The manifest shape is validated before any write.
+- Empty skill directories are removed non-recursively, through the same path-containment checks.
+
+### Upgrading from 0.1.x
+
+Re-run `npx readev-tools@latest setup .` in the project, then restart your AI tool so it loads the
+skills. Setup prunes the old command and agent files it placed in `.claude/commands/` and
+`.claude/agents/`. The empty directories stay, and so does any file of your own in them; delete
+those by hand if you want them gone. Slash commands such as `/rea-ship` no longer exist.
+
 ## [0.1.3] - 2026-07-26
 
 ### Added
