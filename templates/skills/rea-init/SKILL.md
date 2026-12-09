@@ -46,6 +46,7 @@ nothing: setup always writes it.
 
 - readev-tools' own output: `.rea/`, `core/` (only the three files from Step 0; anything else there
   is the project's), `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`
+- other AI tools' config directories: `.codex/`, `.opencode/`, `.omp/`
 - `.git`, `.gitignore`, and README and LICENSE files
 
 If no source file (any common extension) and no manifest file (`package.json`, `pyproject.toml`,
