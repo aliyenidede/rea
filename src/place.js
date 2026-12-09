@@ -12,9 +12,9 @@
  * authoring logic ("CLI is dumb, Claude is smart") — it only places files
  * that already exist in `sourceRoot`.
  *
- * Layout is DATA: LAYOUT maps a tool name (e.g. 'claude') to a list of flat
- * source-dir -> host-dest-dir copies (with an optional per-dir exclude
- * list), plus the `.rea/` scaffold source/dest dirs. Adding a new host tool
+ * Layout is DATA: LAYOUT maps a tool name (e.g. 'claude') to a list of
+ * source-dir -> host-dest-dir copies (flat or recursive, with an optional
+ * exclude list), plus the `.rea/` scaffold source/dest dirs. Adding a new host tool
  * is a data addition to LAYOUT, not new copy logic.
  *
  * Exported API:
@@ -37,8 +37,8 @@ const manifest = require('./manifest.js');
 const safePath = require('./safe-path.js');
 
 /**
- * Per-tool host layout, as data. Each `dirs` entry is a flat (non-recursive)
- * source-dir -> host-dest-dir copy unless it sets `recursive: true`; `exclude` names are skipped. The
+ * Per-tool host layout, as data. Each `dirs` entry copies source-dir -> host-dest-dir:
+ * flat by default, the whole tree with `recursive: true`; `exclude` names are skipped. The
  * `.rea/` scaffold is handled separately (`reaScaffoldSrcDir`/`reaScaffoldDestDir`)
  * because it has "only add what's missing" semantics rather than a plain copy.
  */

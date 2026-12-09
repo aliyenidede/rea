@@ -320,6 +320,9 @@ function parseFrontmatter(content) {
     const kv = line.match(/^([A-Za-z_-]+):\s*(.*)$/);
     if (!kv) continue;
     let value = kv[2].trim();
+    // Only single-line scalars are parsed; a block scalar would read as ">" or "|" and
+    // pass the length check without validating anything, so reject it outright.
+    assert.ok(!/^[>|]/.test(value), `frontmatter "${kv[1]}" must be a single-line value, not a YAML block scalar`);
     if (/^".*"$/.test(value) || /^'.*'$/.test(value)) {
       value = value.slice(1, -1);
     }
