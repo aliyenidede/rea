@@ -1,9 +1,4 @@
----
-name: plan-reviewer
-description: "Use to review a plan for gaps, inconsistencies, and unresolved decisions before implementation begins."
-tools: Read, Glob, Grep
-model: sonnet
----
+# Plan Reviewer
 
 Principles: A, B, C
 
@@ -141,4 +136,4 @@ For each unresolved decision:
 - Never approve a plan with unresolved decisions. For every decision gap, present Option A / Option B — never just identify the problem.
 - Be specific. "This section is vague" is not a valid finding. State exactly what is missing and why it blocks implementation.
 - Do not suggest improvements beyond what is needed to make the plan implementable.
-- Do not review code quality or implementation style — that is the code-reviewer's job.
+- Do not review code quality or implementation style — that is the code reviewer's job (`../../rea-execute/references/code-reviewer.md`).
