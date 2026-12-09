@@ -8,7 +8,7 @@ Principles: — (a clean-close ritual; serves no single principle. See `core/pri
 The session is ending. Close it out: write one session note capturing what happened, link it to
 whatever this session already captured into `.rea/knowledge/` and `.rea/decisions/`, suggest a
 commit if the tree is dirty, suggest an architecture-rule change if one surfaced, and report
-remaining work. This command writes only under `.rea/` — it never commits, never touches a project
+remaining work. This skill writes only under `.rea/` — it never commits, never touches a project
 rules file, and never writes to native memory. Work through the steps in order; if one step cannot
 complete (no git history, no plans directory, nothing to report), skip it and note the gap in the
 final report rather than stopping the whole ritual.
@@ -53,7 +53,7 @@ links: [<wikilinks to notes this session touched — see Step 3>]
 <what should happen next session>
 ```
 
-This is the only file this command writes for the log itself. Do not also write to a legacy log
+This is the only file this skill writes for the log itself. Do not also write to a legacy log
 location — `.rea/sessions/` is the sole destination.
 
 ## Step 3 — Light consolidation — link the session's captures
@@ -65,7 +65,7 @@ wikilinks (e.g. `[[some-entity]]`, `[[0004-some-decision]]`, `[[plans/0003-x/tod
 plan links per the wikilinks rule in `core/rea-schema.md`).
 
 This is light linking only — connect what already exists. Do not rewrite, merge, or deduplicate
-those notes here; reconciling duplicate or drifted notes is `rea-tidy`'s job, not this command's.
+those notes here; reconciling duplicate or drifted notes is `rea-tidy`'s job, not this skill's.
 
 ## Step 4 — Suggest a commit (never force)
 
@@ -81,7 +81,7 @@ Reflect on whether this session surfaced a lasting change to how the project is 
 module boundary, a changed convention, a rule that should steer future sessions). If so, describe the
 suggested change in the final report and point at the project's rules file (`AGENTS.md`) as where a
 human would add it. Do not edit that file yourself — architecture awareness is a human call
-(principle J), not something this command decides and writes on its own.
+(principle J), not something this skill decides and writes on its own.
 
 If nothing architectural surfaced this session, skip this silently.
 
@@ -116,7 +116,7 @@ Remaining:
 ## Rules
 
 - **Writes only under `.rea/`.** No `lessons.md`, no auto-write to any project rules file, no native
-  memory writes — a suggestion in the report is as far as this command goes for anything outside
+  memory writes — a suggestion in the report is as far as this skill goes for anything outside
   `.rea/`.
 - **Never commits.** `git status` (read) is fine; `git add` / `git commit` / `git push` are not — a
   dirty tree is a suggestion to commit or use your tool's own ship flow, never an automatic action here.

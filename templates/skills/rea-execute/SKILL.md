@@ -39,8 +39,8 @@ unit's `Files:`). If a qualifying commit exists → set `Status: done`. If none 
 `Status: todo` so the unit re-enters the frontier. This check always runs first — it is a no-op on a
 fresh run where nothing is `in-progress`, per `core/rea-schema.md`.
 
-**Only this command writes `Status:` into `todo.md`.** the implementer never touches `todo.md` — it
-only reports a status back to this command, which records it.
+**Only this skill writes `Status:` into `todo.md`.** The implementer never touches `todo.md` — it
+only reports a status back to this skill, which records it.
 
 ## Step 1 — Load context
 
@@ -61,8 +61,8 @@ There is no scalar `NEXT:` pointer to scan for — that mechanism is retired. Th
 recomputed from the per-unit `Status:` fields, never read from a leftover pointer.
 
 > **Override note:** target-state §5.4 step 2 describes computing the frontier "via dispatcher."
-> This command overrides that: frontier eligibility is deterministic filtering with no judgment call
-> in it, so this command computes the frontier itself and hands the resulting unit-set to
+> This skill overrides that: frontier eligibility is deterministic filtering with no judgment call
+> in it, so this skill computes the frontier itself and hands the resulting unit-set to
 > the dispatcher for physical file-conflict grouping only — the dispatcher does not recompute
 > eligibility.
 
@@ -243,7 +243,7 @@ All units complete. Commit the work, then use your tool's own ship or review flo
   change, stop and tell the human (principle H — the runtime agent does not re-split the plan).
 - **Use the dispatcher for grouping the frontier into batches**; if it returns BLOCKED, fall back to
   sequential execution in frontier order.
-- **Only this command writes `Status:`** into `todo.md`. The implementer reports a status back; it
+- **Only this skill writes `Status:`** into `todo.md`. The implementer reports a status back; it
   never edits `todo.md` itself.
 - **Halt for the human at any decision or blocker** — a real architectural choice, a `BLOCKED` /
   `NEEDS_CONTEXT` return, or a review finding that survives its fix-cycle cap (principle G). Apply

@@ -50,7 +50,7 @@ Planning: .rea/plans/<NNNN>-<slug>/brief.md
 
 Read `brief.md`'s five fixed sections, in order: `## Goal` / `## Context` / `## Decisions
 resolved` / `## Open questions` / `## Scope`. This is the identical section list `rea-grill`
-writes — the fixed contract between the two commands.
+writes — the fixed contract between the two skills.
 
 - `## Goal` and `## Scope` drive `spec.md`'s what/why/scope.
 - `## Context` is the codebase grounding already gathered — do not re-explore ground

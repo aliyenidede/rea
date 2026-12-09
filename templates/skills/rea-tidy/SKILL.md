@@ -7,21 +7,21 @@ Principles: F, J, K (`core/principles.md`)
 
 The persistent artifacts drift over time: the same concept ends up with two names in
 `.rea/knowledge/`, a tool shim's managed region falls out of sync with `AGENTS.md`, a rule goes
-stale or starts contradicting another. This command is the occasional housekeeping pass that finds
-and fixes that drift. All three jobs below — memory, shims, rules — run inline, in this command's
+stale or starts contradicting another. This skill is the occasional housekeeping pass that finds
+and fixes that drift. All three jobs below — memory, shims, rules — run inline, in this skill's
 own reasoning; none of them is delegated to a sub-agent. That is principle F in practice:
 one deep, self-contained reconciliation pass over the same small set of files beats three shallow
 passes each re-reading the same files for a fraction of the job. This skill runs only on the user's request — nothing else calls it automatically.
 
-**Boundary:** this command's checks are the *intelligent* half of the legacy verify ritual. The
+**Boundary:** this skill's checks are the *intelligent* half of the legacy verify ritual. The
 *mechanical* half — file-presence checks, GitHub configuration, branch-protection status — is a
-separate, dumb `npx readev-tools verify` CLI verb; this command never runs those checks.
+separate, dumb `npx readev-tools verify` CLI verb; this skill never runs those checks.
 
 ## Step 0 — Choose the run mode
 
 Start only if the user asked for this in words (any language) or named or slash-invoked `rea-tidy`; if the idea is only your own, do not start — suggest it in one sentence and wait.
 
-Two ways to run this command:
+Two ways to run this skill:
 
 - **`rea-tidy --check`** — scan and report only. Runs every job below, prints the findings, and
   stops. No approval prompt, no writes.
@@ -55,8 +55,8 @@ manages a region in it), and for the placed skills under `.claude/skills/` and `
 `<name>/SKILL.md` plus optional `references/`), compare what is on disk against `core/rea-schema.md`'s
 shim write semantics:
 
-- **Markdown shims:** read the region between `<!-- readev-tools:start -->` and
-  `<!-- readev-tools:end -->`. Flag missing or malformed markers, or managed content that no longer
+- **Markdown shims:** read the region between the managed start and end marker comments. Flag
+  missing or malformed markers, or managed content that no longer
   matches the current shim template — for example, the `@AGENTS.md` reference gone missing, altered,
   or repointed elsewhere. The managed region is a fixed reference to `AGENTS.md`, not a copy of its
   rules, so the check is against the template shape, never against `AGENTS.md`'s prose.
@@ -161,4 +161,4 @@ Report what actually changed, file by file, once the approved fixes are applied.
 - **Numbering fixes are cosmetic housekeeping, not a correctness fix.** Skip Step 4 silently when
   there is nothing to renumber; never treat a duplicate `NNNN-` as data loss.
 - **Out of scope: mechanical checks.** File-presence, GitHub configuration, and branch-protection
-  status are the dumb `npx readev-tools verify` CLI verb — this command never runs those checks.
+  status are the dumb `npx readev-tools verify` CLI verb — this skill never runs those checks.
