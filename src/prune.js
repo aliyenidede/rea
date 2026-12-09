@@ -23,6 +23,8 @@
  *   - a containment check (isInsideRoot) that refuses any path resolving
  *     outside — or equal to — the target project root (../escape, an
  *     absolute path)
+ *   - an allowlist (OWNED_PREFIXES, derived from place.LAYOUT + the 0.1.x
+ *     legacy dirs) that refuses anything the installer could never have placed
  *   - a real-path containment check that refuses a symlink/junction under
  *     targetRoot which resolves outside it (CWE-59)
  *
@@ -86,6 +88,7 @@ const path = require('node:path');
 
 const manifest = require('./manifest');
 const safePath = require('./safe-path');
+const { LAYOUT } = require('./place');
 
 /**
  * Directory prefixes that are never eligible for deletion, no matter what
@@ -143,6 +146,30 @@ function isProtectedOrAncestor(relPath) {
     DENY_PREFIXES.some((p) => p.toLowerCase().startsWith(prefix)) ||
     DENY_FILES.some((f) => f.toLowerCase().startsWith(prefix))
   );
+}
+
+/**
+ * Legacy 0.1.x placement dirs: the installer owned these before the skills
+ * layout, so an upgrade must still prune what it placed there.
+ */
+const LEGACY_OWNED_PREFIXES = ['.claude/commands/', '.claude/agents/'];
+
+/**
+ * Directory prefixes the installer can ever own, derived from place.LAYOUT
+ * (shared dests such as `core/`, every target's skills dest) plus the legacy
+ * 0.1.x dirs. The `.rea/` scaffold READMEs live under the deny-listed typed
+ * memory dirs and are never prunable, so `.rea/` needs no entry here.
+ * A manifest naming anything outside these is hostile or corrupt: refused.
+ */
+const OWNED_PREFIXES = [
+  ...LAYOUT.shared.dirs.map((spec) => `${spec.destDir}/`),
+  ...Object.values(LAYOUT.targets).map((spec) => `${spec.destDir}/`),
+  ...LEGACY_OWNED_PREFIXES,
+];
+
+/** True if `canonicalRel` sits under a prefix the installer can own. */
+function isInstallerOwnable(canonicalRel) {
+  return OWNED_PREFIXES.some((prefix) => `${canonicalRel}/`.startsWith(prefix));
 }
 
 function linkResolvesToDirectory(absPath) {
@@ -220,6 +247,11 @@ function prune({ targetRoot, previouslyOwned = [], currentOwned = [] }) {
     }
     if (!safePath.isInsideRoot(targetRoot, canonicalRel)) {
       continue; // containment guard: refuse, do not unlink
+    }
+
+    if (!isInstallerOwnable(canonicalRel)) {
+      refused.push(canonicalRel); // allowlist guard: never a path the installer could own
+      continue;
     }
 
     const absPath = path.resolve(targetRoot, canonicalRel);

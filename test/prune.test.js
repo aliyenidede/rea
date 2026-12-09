@@ -419,8 +419,8 @@ test('FIX4: a delete failure on one candidate does not abort a subsequent good c
   const fsModule = require('node:fs');
   const originalUnlinkSync = fsModule.unlinkSync;
   try {
-    const goodAbs = writeFile(targetRoot, 'good-file.md');
-    const badAbs = writeFile(targetRoot, 'bad-file.md');
+    const goodAbs = writeFile(targetRoot, 'core/good-file.md');
+    const badAbs = writeFile(targetRoot, 'core/bad-file.md');
     const badAbsResolved = path.resolve(badAbs);
 
     fsModule.unlinkSync = (targetPath) => {
@@ -434,14 +434,14 @@ test('FIX4: a delete failure on one candidate does not abort a subsequent good c
 
     const result = prune({
       targetRoot,
-      previouslyOwned: ['bad-file.md', 'good-file.md'],
+      previouslyOwned: ['core/bad-file.md', 'core/good-file.md'],
       currentOwned: [],
     });
 
     assert.equal(fs.existsSync(goodAbs), false, 'the good candidate must still be deleted despite the bad one failing');
     assert.equal(fs.existsSync(badAbs), true, 'the failing candidate is left on disk, not force-removed some other way');
-    assert.deepEqual(result.deleted, ['good-file.md']);
-    assert.deepEqual(result.failed, ['bad-file.md']);
+    assert.deepEqual(result.deleted, ['core/good-file.md']);
+    assert.deepEqual(result.failed, ['core/bad-file.md']);
   } finally {
     fsModule.unlinkSync = originalUnlinkSync;
     fs.rmSync(targetRoot, { recursive: true, force: true });
@@ -669,6 +669,29 @@ test('U8: 0.1.x upgrade — owned old commands/agents are pruned, an unowned use
     for (const f of [mine, settings, lessons, skill]) assert.equal(fs.existsSync(f), true);
     // leftover empty .claude/agents/ is accepted (manual upgrade); commands/ is kept by mine.md
     assert.equal(fs.existsSync(path.join(targetRoot, '.claude/commands')), true);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('a manifest owning paths outside installer prefixes (.env, notes/todo.md, .git hook) deletes none and reports them refused', () => {
+  const targetRoot = makeTmpRoot('rea-prune-test-allowlist-');
+  try {
+    const env = writeFile(targetRoot, '.env');
+    const todo = writeFile(targetRoot, 'notes/todo.md');
+    const hook = writeFile(targetRoot, '.git/hooks/pre-push');
+    const owned = writeFile(targetRoot, 'core/old.md');
+    const result = prune({
+      targetRoot,
+      previouslyOwned: ['.env', 'notes/todo.md', '.git/hooks/pre-push', 'core/old.md'],
+      currentOwned: [],
+    });
+    for (const f of [env, todo, hook]) {
+      assert.equal(fs.existsSync(f), true, `${f} must survive`);
+    }
+    assert.deepEqual(result.refused.sort(), ['.env', '.git/hooks/pre-push', 'notes/todo.md']);
+    assert.deepEqual(result.deleted, ['core/old.md']);
+    assert.equal(fs.existsSync(owned), false);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
