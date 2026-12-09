@@ -1,6 +1,6 @@
 ---
 name: rea-wrap
-description: "Clean-close ritual for the end of a session — writes one session note to `.rea/sessions/`, suggests (never forces) a commit and any architecture-rule change, and reports remaining work."
+description: "Closes out a work session: writes one session note to `.rea/sessions/`, suggests a commit and any architecture-rule change, and reports remaining work. Use only when the user asks to wrap up, close, or end the session. Do not use for committing, shipping, or mid-session notes."
 ---
 
 Principles: — (a clean-close ritual; serves no single principle. See `core/principles.md`.)
@@ -14,6 +14,8 @@ complete (no git history, no plans directory, nothing to report), skip it and no
 final report rather than stopping the whole ritual.
 
 ## Step 1 — Determine the session's dominant theme
+
+Start only if the user asked for this in words (any language) or named or slash-invoked `rea-wrap`; if the idea is only your own, do not start — suggest it in one sentence and wait.
 
 Look at this session's commits, file changes, and conversation topics. Pick the dominant theme and
 reduce it to a 2-3 word kebab-case slug (e.g. `payment-webhook`, `auth-refactor`). This slug names the
@@ -69,7 +71,7 @@ those notes here; reconciling duplicate or drifted notes is `rea-tidy`'s job, no
 
 Run `git status`. If there are uncommitted changes, note this in the final report as a suggestion —
 do not run `git add`, `git commit`, or `git push` here. Committing (and everything downstream of it —
-push, PR, deploy) is `rea-ship`'s job.
+push, PR, deploy) is the user's call, through your tool's own ship flow.
 
 If the tree is clean, note that too — no suggestion needed.
 
@@ -103,7 +105,7 @@ Saved:
   - .rea/sessions/<filename> (linked: <n> notes)
 
 Suggested:
-  - Commit: <"uncommitted changes — run rea-ship" or "tree clean, nothing to commit">
+  - Commit: <"uncommitted changes — suggest a commit or your tool's own ship flow" or "tree clean, nothing to commit">
   - Architecture: <one-line suggestion, or "none">
 
 Remaining:
@@ -117,7 +119,7 @@ Remaining:
   memory writes — a suggestion in the report is as far as this command goes for anything outside
   `.rea/`.
 - **Never commits.** `git status` (read) is fine; `git add` / `git commit` / `git push` are not — a
-  dirty tree is a suggestion to run `rea-ship`, never an automatic action here.
+  dirty tree is a suggestion to commit or use your tool's own ship flow, never an automatic action here.
 - **Suggest, never force** — the commit suggestion (Step 4) and the architecture-rule suggestion
   (Step 5) both stop at describing the change; a human decides whether to act on either.
 - **No heavy dedup.** Step 3 links existing notes; it does not merge, rewrite, or renumber them —

@@ -1,6 +1,6 @@
 ---
 name: rea-tidy
-description: "Reconciles the persistent artifacts — memory notes, tool shims, and the project rules file — for drift, duplication, and staleness. Runs a dry-run report (`--check`), waits for human approval, then applies only the approved fixes. Use periodically as housekeeping, not as part of the main grill → plan → execute → ship pipeline."
+description: "Reconciles memory notes, shims, and the project rules file for drift, duplication, and staleness; reports first (`--check`), then applies only approved fixes. Use only when the user asks to tidy, clean up, or reconcile project memory or shims. Do not use for code cleanup, mechanical file-presence checks, or as part of the plan and execute flow."
 ---
 
 Principles: F, J, K (`core/principles.md`)
@@ -9,16 +9,17 @@ The persistent artifacts drift over time: the same concept ends up with two name
 `.rea/knowledge/`, a tool shim's managed region falls out of sync with `AGENTS.md`, a rule goes
 stale or starts contradicting another. This command is the occasional housekeeping pass that finds
 and fixes that drift. All three jobs below — memory, shims, rules — run inline, in this command's
-own reasoning; none of them is delegated to a dedicated sub-agent. That is principle F in practice:
+own reasoning; none of them is delegated to a sub-agent. That is principle F in practice:
 one deep, self-contained reconciliation pass over the same small set of files beats three shallow
-agents each re-reading the same files for a fraction of the job. This command is user-invoked
-only — nothing else in the pipeline calls it automatically.
+passes each re-reading the same files for a fraction of the job. This skill runs only on the user's request — nothing else calls it automatically.
 
 **Boundary:** this command's checks are the *intelligent* half of the legacy verify ritual. The
 *mechanical* half — file-presence checks, GitHub configuration, branch-protection status — is a
 separate, dumb `npx readev-tools verify` CLI verb; this command never runs those checks.
 
 ## Step 0 — Choose the run mode
+
+Start only if the user asked for this in words (any language) or named or slash-invoked `rea-tidy`; if the idea is only your own, do not start — suggest it in one sentence and wait.
 
 Two ways to run this command:
 
@@ -49,19 +50,22 @@ superseded by a new numbered entry that says so, and the old entry stays on disk
 
 ## Step 2 — Scan: shims (managed-marker drift)
 
-For every shim file present at the project root — `CLAUDE.md` and Gemini's `settings.json` — compare
-what is on disk against `core/rea-schema.md`'s shim write semantics:
+For every shim file present at the project root (`CLAUDE.md`, and `AGENTS.md` where the installer
+manages a region in it), and for the placed skills under `.claude/skills/` and `.agents/skills/` (each
+`<name>/SKILL.md` plus optional `references/`), compare what is on disk against `core/rea-schema.md`'s
+shim write semantics:
 
 - **Markdown shims:** read the region between `<!-- readev-tools:start -->` and
   `<!-- readev-tools:end -->`. Flag missing or malformed markers, or managed content that no longer
   matches the current shim template — for example, the `@AGENTS.md` reference gone missing, altered,
   or repointed elsewhere. The managed region is a fixed reference to `AGENTS.md`, not a copy of its
   rules, so the check is against the template shape, never against `AGENTS.md`'s prose.
-- **`settings.json`:** read the file and diff only the keys `readev-tools` owns against what's
-  actually there — flag a missing key, a changed value, or a naming collision with a key the user
-  added independently. This is a field-by-field check, not a whole-file compare (G6b).
+- **Placed skills:** check that each skill directory the manifest (`.rea/.rea-manifest.json`) lists
+  still exists under whichever of `.claude/skills/` and `.agents/skills/` is in use, with its
+  `SKILL.md`. Flag a missing or hand-edited owned file; edits belong in the source template, then a
+  re-run of `setup`.
 
-Content outside the markers, or a JSON key `readev-tools` does not own, is never this job's
+Content outside the markers, or any file `readev-tools` does not own, is never this job's
 concern — by definition it belongs to the human, untouched.
 
 ## Step 3 — Scan: rules (stale / conflicting)
@@ -134,8 +138,8 @@ scoped:
 
 - **Memory** — fold the losing note into the winning one (update-in-place) or write the
   superseding decision entry; repoint every wikilink that referenced anything moved or superseded.
-- **Shims** — edit only inside the managed markers for markdown shims; for `settings.json`, write
-  only the merged keys, leaving every other key exactly as found.
+- **Shims** — edit only inside the managed markers for markdown shims; for placed skills, do not
+  hand-edit — point the human at re-running `npx readev-tools setup`.
 - **Rules** — add the approved promotion to `AGENTS.md`, then remove or consolidate the memory
   note it came from so the same rule doesn't end up living in two places at once.
 - **Numbering** — rename the approved directory or file, and update every wikilink that referenced
@@ -145,12 +149,12 @@ Report what actually changed, file by file, once the approved fixes are applied.
 
 ## Rules
 
-- **User-invoked only.** No other command or agent calls `rea-tidy` automatically.
+- **User-invoked only.** No other skill calls `rea-tidy` automatically.
 - **Never blind-overwrite a shim.** Markdown shims are edited only inside the managed markers;
-  `settings.json` is a field-by-field merge, never a whole-file rewrite (`core/rea-schema.md`).
+  everything outside them stays exactly as found (`core/rea-schema.md`).
 - **`decisions/` is append-only.** A conflicting or stale decision is superseded by a new numbered
   entry, never edited or deleted.
-- **The three jobs run inline, in this command's own reasoning.** No dedicated sub-agent is called
+- **The three jobs run inline, in this skill's own reasoning.** No sub-agent is called
   for memory, shims, or rules reconciliation.
 - **Never write anything without the human's explicit approval** (Step 6) — `--check` never writes
   at all, and a full run only applies what was approved.
