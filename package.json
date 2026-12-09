@@ -1,7 +1,7 @@
 {
   "name": "readev-tools",
   "version": "0.1.3",
-  "description": "Portable, cross-tool methodology installer for the REA workflow (npx readev-tools setup)",
+  "description": "Agent Skills and a typed .rea/ project memory in plain repo files, installed by your AI agent (npx readev-tools setup)",
   "license": "MIT",
   "author": "aliyenidede",
   "homepage": "https://github.com/aliyenidede/rea",
@@ -15,15 +15,15 @@
   "keywords": [
     "claude",
     "claude-code",
-    "cursor",
+    "agent-skills",
+    "codex",
+    "opencode",
     "agents",
     "ai-coding",
     "coding-agent",
     "developer-tools",
     "npx",
     "memory",
-    "code-review",
-    "tdd",
     "workflow",
     "installer",
     "rea"
