@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest something the installer, a command, or an agent should do differently.
+description: Suggest something the installer, a skill, or the memory format should do differently.
 title: "[feature]: "
 labels: ["enhancement"]
 body:
@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Before filing: is this a change to installer mechanics (`src/`), or to workflow content
-        (a command in `templates/commands/`, an agent in `templates/agents/`, or `core/`)? Say
+        (a skill in `templates/skills/`, or `core/`)? Say
         which — it changes where the fix would land. See `CONTRIBUTING.md` for the split.
 
   - type: textarea
@@ -32,8 +32,7 @@ body:
       label: Which area does this touch?
       options:
         - Installer mechanics (src/)
-        - A slash command (templates/commands/)
-        - An agent (templates/agents/)
+        - A skill or its reference prompts (templates/skills/)
         - Shared workflow content (core/)
         - Documentation
         - Not sure

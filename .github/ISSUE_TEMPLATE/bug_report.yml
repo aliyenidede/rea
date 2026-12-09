@@ -22,10 +22,12 @@ body:
     id: host-tool
     attributes:
       label: Host AI coding tool
-      description: Which tool were you running the installed commands/agents in?
+      description: Which tool were you running the installed skills in?
       options:
         - Claude Code
-        - Gemini CLI
+        - Codex
+        - OpenCode
+        - omp
         - Other / not tool-specific (AGENTS.md only)
     validations:
       required: true
