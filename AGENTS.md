@@ -41,6 +41,11 @@ This is a behaviour, not an automation — no hooks enforce it.
 Read the relevant `.rea/` notes on demand and follow their `[[wikilinks]]`. Pull only what's
 relevant to the task at hand — never auto-dump the whole store; keep context lean.
 
+**Resuming.** When a session opens without a concrete task ("continue", "devam", "where were we"),
+read the newest note in `.rea/sessions/` — including any erratum at its end — follow its links, and
+carry on from its Next section without asking the user to restate it. Asking to continue counts as
+the user's request for the skill that Next names.
+
 ## Map
 
 - Principles → `core/principles.md`
