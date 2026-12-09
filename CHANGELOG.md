@@ -6,6 +6,12 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- The managed `AGENTS.md` block now tells the agent how to resume: a session that opens without a
+  concrete task ("continue") reads the newest `.rea/sessions/` note and carries on from its Next
+  section, so the user does not have to restate where work stopped.
+
 ## [0.2.0] - 2026-12-09
 
 Most of the old slash-command and agent surface duplicated what AI CLIs now ship built in. This
