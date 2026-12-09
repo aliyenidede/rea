@@ -1,5 +1,7 @@
 # readev-tools
 
+Install: give your AI coding agent this link: https://github.com/aliyenidede/rea/blob/main/INSTALL.md
+
 Bootstraps a structured AI-coding workflow into any project: slash commands, review agents, a plan and
 memory system, and branch rules. The installer copies files; the workflow runs inside your AI coding tool
 (Claude Code today, and any tool that reads `AGENTS.md`).
