@@ -214,8 +214,13 @@ function printSetupReport(result) {
   const placed = typeof result.placed === 'number' ? result.placed : null;
   const pruned = Array.isArray(result.pruned) ? result.pruned : [];
   const failed = Array.isArray(result.failed) ? result.failed : [];
-  if (placed === null && pruned.length === 0 && failed.length === 0) {
+  const refused = Array.isArray(result.refused) ? result.refused : [];
+  const hasTargets = Array.isArray(result.tools) && typeof result.reason === 'string';
+  if (placed === null && pruned.length === 0 && failed.length === 0 && !hasTargets && refused.length === 0) {
     return;
+  }
+  if (hasTargets) {
+    console.log(`readev-tools setup: targets ${result.tools.join(', ')} (${result.reason})`);
   }
 
   const parts = [];
@@ -229,6 +234,9 @@ function printSetupReport(result) {
   console.log(`readev-tools setup: ${parts.join(', ')}`);
   for (const relPath of pruned) {
     console.log(`  pruned  ${relPath}`);
+  }
+  for (const relPath of refused) {
+    console.log(`readev-tools setup: skipped (not removed): ${relPath} \u2014 not a path the installer owns or it is protected`);
   }
 }
 

@@ -229,7 +229,7 @@ test('run(): first run with no manifest — places the set, creates the .rea sca
     assert.doesNotMatch(out, /pip uninstall|legacy/i);
 
     // Return value sanity.
-    assert.deepEqual(Object.keys(result).sort(), ['failed', 'placed', 'pruned', 'reason', 'tools']);
+    assert.deepEqual(Object.keys(result).sort(), ['failed', 'placed', 'pruned', 'reason', 'refused', 'tools']);
     assert.ok(!('full' in result), 'the full concept was removed — run() must not return a `full` key');
     assert.ok(result.placed > 0);
   } finally {
@@ -629,6 +629,28 @@ test('run(): a manifest with non-string ownedFiles entries does not half-apply t
     assert.ok(manifest.load(targetRoot).ownedFiles.every((f) => typeof f === 'string'));
     fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), 'null');
     assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }), /not a JSON object/);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): returns tools, reason and refused, and prints no targets line itself (the CLI report does)', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(
+      path.join(targetRoot, manifest.MANIFEST_REL_PATH),
+      JSON.stringify({ ownedFiles: ['.env'] })
+    );
+    fs.writeFileSync(path.join(targetRoot, '.env'), 'SECRET=1');
+    const { result, out } = captureConsole(() =>
+      run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] })
+    );
+    assert.deepEqual(result.tools, ['claude']);
+    assert.equal(result.reason, 'flag');
+    assert.deepEqual(result.refused, ['.env']);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.env')), true);
+    assert.doesNotMatch(out, /targets /);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }

@@ -41,9 +41,9 @@
  *                               package's own root so a normal CLI install
  *                               needs no override; tests inject a fixture
  *                               sourceRoot). Returns { placed, pruned,
- *                               failed } — placed is the
+ *                               failed, refused, tools, reason } — placed is the
  *                               count of files owned by this run, pruned/
- *                               failed are prune()'s deleted/failed arrays.
+ *                               failed/refused are prune()'s deleted/failed/refused arrays.
  */
 
 const path = require('node:path');
@@ -105,7 +105,9 @@ function resolveTools({ flag, saved, detected } = {}) {
  * @param {string} [opts.sourceRoot] - the readev-tools package root containing
  *   `templates/` and `core/`. Defaults to this package's own root; tests
  *   inject a fixture tree here.
- * @returns {{placed: number, pruned: string[], failed: string[]}}
+ * @returns {{placed: number, pruned: string[], failed: string[], refused: string[], tools: string[], reason: string}}
+ *   `refused` are prune candidates skipped by a guard; `tools`/`reason` are the
+ *   resolved targets and why (printed by the CLI report, not here).
  */
 function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, detect = detectTools } = {}) {
   targetRoot = path.resolve(targetRoot);
@@ -133,7 +135,6 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, de
     saved: preRun.tools,
     detected: needsDetect ? detect(targetRoot) : undefined,
   });
-  console.log(`readev-tools setup: targets ${resolved.tools.join(', ')} (${resolved.reason})`);
 
   // 2. Build a FRESH manifest for this run and place into it.
   const current = manifest.createEmptyManifest();
@@ -176,6 +177,7 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, de
     placed: currentOwned.length,
     pruned: pruneResult.deleted,
     failed: pruneResult.failed,
+    refused: pruneResult.refused,
     tools: resolved.tools,
     reason: resolved.reason,
   };

@@ -433,6 +433,19 @@ test('cli(["setup", "/tmp/x"]) turns an error thrown by run() into a one-line me
   );
 });
 
+test('cli(["setup", "/tmp/x"]) report prints the targets line and each refused path', () => {
+  withTempSetup(
+    "'use strict';\nmodule.exports = { run() { return { placed: 2, pruned: [], failed: [], tools: ['claude'], reason: 'detected: claude on PATH', refused: ['.env'] }; } };\n",
+    () => {
+      const { result, out } = captureConsole(() => cliModule.cli(['setup', '/tmp/x']));
+      assert.equal(result, 0);
+      const lines = out.split('\n');
+      assert.equal(lines[0], 'readev-tools setup: targets claude (detected: claude on PATH)');
+      assert.ok(lines.includes('readev-tools setup: skipped (not removed): .env \u2014 not a path the installer owns or it is protected'));
+    }
+  );
+});
+
 test('cli(["setup", "."]) throws (not swallowed) when setup.js itself fails to load with MODULE_NOT_FOUND', () => {
   // setup.js exists and is resolvable, but its own body requires a missing
   // dependency — this must propagate as a real error, never be mistaken for
