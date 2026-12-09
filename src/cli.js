@@ -184,7 +184,13 @@ function handleSetup(target, tools) {
   // Map the result to a numeric exit code here rather than passing the
   // object through. Null-safe: a stub/older run() that returns a bare object
   // without a `.failed` array must still yield 0, not throw.
-  const result = tools === undefined ? s.run(target) : s.run(target, { tools });
+  let result;
+  try {
+    result = tools === undefined ? s.run(target) : s.run(target, { tools });
+  } catch (err) {
+    console.error(`readev-tools setup: ${err.message}`);
+    return 1;
+  }
   printSetupReport(result);
   return result && Array.isArray(result.failed) && result.failed.length > 0 ? 1 : 0;
 }

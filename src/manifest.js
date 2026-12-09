@@ -38,6 +38,8 @@
  *                                                 shape; invalid JSON throws a contextual error. A
  *                                                 saved `tools` field is validated via validateTools
  *                                                 (an unknown value throws); absent stays undefined.
+ *                                                 load(targetRoot, {lenientTools: true}) instead drops an invalid
+ *                                                 `tools` and sets `invalidToolsError` (setup uses it so --tools can repair).
  *   recordOwned(manifest, relPath)              - adds a normalized path to
  *                                                 manifest.ownedFiles (de-duped). Mutates and
  *                                                 returns the manifest. Throws if relPath is
@@ -128,7 +130,7 @@ function isAbsoluteAnyPlatform(p) {
  * contextual error naming the manifest path rather than silently discarding
  * the corrupt record.
  */
-function load(targetRoot) {
+function load(targetRoot, { lenientTools = false } = {}) {
   const manifestPath = manifestPathFor(targetRoot);
   if (!fs.existsSync(manifestPath)) {
     return createEmptyManifest();
@@ -153,7 +155,13 @@ function load(targetRoot) {
     try {
       parsed.tools = validateTools(parsed.tools);
     } catch (err) {
-      throw new Error(`Manifest at ${manifestPath} has an invalid "tools" field: ${err.message}`);
+      const message = `Manifest at ${manifestPath} has an invalid "tools" field: ${err.message}`;
+      if (!lenientTools) {
+        throw new Error(message);
+      }
+      // Lenient (setup): drop the bad value and report it, so `--tools` can repair it.
+      delete parsed.tools;
+      parsed.invalidToolsError = message;
     }
   }
   return parsed;

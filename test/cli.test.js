@@ -421,6 +421,18 @@ test('cli(["setup", "/tmp/x"]) returns 1 when the stub run() reports a non-empty
   );
 });
 
+test('cli(["setup", "/tmp/x"]) turns an error thrown by run() into a one-line message and exit 1', () => {
+  withTempSetup(
+    "'use strict';\nmodule.exports = { run() { throw new Error('Manifest at /x is not valid JSON: boom'); } };\n",
+    () => {
+      const { result, err } = captureConsole(() => cliModule.cli(['setup', '/tmp/x']));
+      assert.equal(result, 1);
+      assert.match(err, /readev-tools setup: Manifest at \/x is not valid JSON: boom/);
+      assert.equal(err.trim().split('\n').length, 1, 'one line, no stack trace');
+    }
+  );
+});
+
 test('cli(["setup", "."]) throws (not swallowed) when setup.js itself fails to load with MODULE_NOT_FOUND', () => {
   // setup.js exists and is resolvable, but its own body requires a missing
   // dependency — this must propagate as a real error, never be mistaken for

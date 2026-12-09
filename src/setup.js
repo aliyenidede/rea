@@ -113,8 +113,17 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, de
 
   // 1. Load the PRE-RUN manifest into memory now, before any write below —
   // this snapshot is prune's diff basis, never a fresh disk re-read.
-  const preRun = manifest.load(targetRoot);
+  const preRun = manifest.load(targetRoot, { lenientTools: true });
   const previouslyOwned = manifest.listOwned(preRun);
+
+  // An invalid saved `tools` must not block a `--tools` repair; without the
+  // flag it is a clean error (nothing placed yet).
+  if (preRun.invalidToolsError !== undefined) {
+    if (tools === undefined) {
+      throw new Error(`The saved tools choice is invalid. ${preRun.invalidToolsError} Pass --tools=<${manifest.VALID_TOOLS.join(',')}> to replace it.`);
+    }
+    console.warn('readev-tools setup: the saved tools choice was invalid and has been replaced by --tools');
+  }
 
   // Resolve (and validate) the targets BEFORE any write, so an invalid
   // choice places nothing.

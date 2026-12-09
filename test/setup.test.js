@@ -546,6 +546,39 @@ test('run(): an invalid tools value (flag or saved) throws naming valid values a
   }
 });
 
+test('run(): --tools repairs an invalid saved tools choice, warning once, and saves the flag value', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["bogus"]}');
+    const { result, out } = captureConsole(() =>
+      run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] })
+    );
+    assert.deepEqual(result.tools, ['claude']);
+    assert.match(out, /saved tools choice was invalid and has been replaced/);
+    assert.deepEqual(manifest.load(targetRoot).tools, ['claude']);
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): an invalid saved tools choice without --tools throws a clean error naming valid values and --tools, placing nothing', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["bogus"]}');
+    assert.throws(
+      () => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }),
+      /saved tools choice.*invalid[\s\S]*claude, agents[\s\S]*--tools/
+    );
+    assert.equal(fs.existsSync(path.join(targetRoot, 'core')), false);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
 test('resolveTools(): flag beats saved beats default, and reports the reason', () => {
   const { resolveTools } = require('../src/setup.js');
   assert.deepEqual(resolveTools({ flag: ['agents'], saved: ['claude'] }), { tools: ['agents'], reason: 'flag' });
