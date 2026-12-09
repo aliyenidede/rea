@@ -6,7 +6,7 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 
 ## [Unreleased]
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-09
 
 Most of the old slash-command and agent surface duplicated what AI CLIs now ship built in. This
 release keeps what they do not have: the typed `.rea/` project memory and the spec, plan and todo
@@ -148,7 +148,8 @@ those by hand if you want them gone. Slash commands such as `/rea-ship` no longe
 - Supersedes the `rea-dev` PyPI Python CLI as the project's distribution channel; `rea-dev` is now
   frozen at 0.7.2 as a deprecation notice.
 
-[Unreleased]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.3...HEAD
+[Unreleased]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.2.0...HEAD
+[0.2.0]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.3...readev-tools-v0.2.0
 [0.1.3]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.2...readev-tools-v0.1.3
 [0.1.2]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.1...readev-tools-v0.1.2
 [0.1.1]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.0...readev-tools-v0.1.1
