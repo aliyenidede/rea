@@ -433,6 +433,21 @@ test('cli(["setup", "/tmp/x"]) turns an error thrown by run() into a one-line me
   );
 });
 
+test('cli(["setup", "/tmp/x"]) exits 1 with the --tools request on stderr when run() finds no target to install', () => {
+  withTempSetup(
+    "'use strict';\nmodule.exports = { run() { throw new Error('No AI coding tool detected. Pass --tools=claude, --tools=agents or --tools=claude,agents.'); } };\n",
+    () => {
+      const { result, out, err } = captureConsole(() => cliModule.cli(['setup', '/tmp/x']));
+      assert.equal(result, 1);
+      assert.equal(
+        err,
+        'readev-tools setup: No AI coding tool detected. Pass --tools=claude, --tools=agents or --tools=claude,agents.'
+      );
+      assert.equal(out, '', 'no setup report after a refused run');
+    }
+  );
+});
+
 test('cli(["setup", "/tmp/x"]) report prints the targets line and each refused path', () => {
   withTempSetup(
     "'use strict';\nmodule.exports = { run() { return { placed: 2, pruned: [], failed: [], tools: ['claude'], reason: 'detected: claude on PATH', refused: ['.env'] }; } };\n",

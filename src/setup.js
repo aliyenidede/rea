@@ -26,9 +26,9 @@
  * Node built-ins only, plus the sibling modules listed above.
  *
  * Exported API:
- *   resolveTools({flag, saved, detected}) - flag > saved > detected >
- *                               default (every target in
- *                               manifest.VALID_TOOLS); returns { tools, reason }.
+ *   resolveTools({flag, saved, detected}) - flag > saved > detected; returns
+ *                               { tools, reason }, or throws asking for
+ *                               `--tools` when none of them names a target.
  *                               Adding a host tool is a data addition to
  *                               place.js's LAYOUT.targets and manifest.VALID_TOOLS.
  *   run(targetRoot, opts)    - opts: { tools, sourceRoot =
@@ -54,15 +54,15 @@ const { detectTools } = require('./detect.js');
 
 /**
  * Resolves which targets this run installs into. Precedence: the `--tools`
- * flag, then the choice saved in the manifest, then the default (both
- * targets). Both the flag and the saved value are validated against the
- * allowlist (throws on an unknown value). Never reads stdin or prompts.
- * `detected` ({tools, signals}, from detect.js) sits between saved and the
- * default; with no signals it falls through to the default.
+ * flag, then the choice saved in the manifest, then `detected` ({tools,
+ * signals}, from detect.js). Both the flag and the saved value are validated
+ * against the allowlist (throws on an unknown value). Never reads stdin or
+ * prompts, and never guesses: with no flag, no saved choice and no detected
+ * signal it throws an error asking for `--tools`.
  *
  * @param {{flag?: string[], saved?: string[], detected?: {tools: string[], signals: string[]}}} sources
- * @returns {{tools: string[], reason: string}} reason is `flag`, `saved`,
- *   `detected: <signals>` or `default`.
+ * @returns {{tools: string[], reason: string}} reason is `flag`, `saved` or
+ *   `detected: <signals>`.
  */
 function resolveTools({ flag, saved, detected } = {}) {
   if (flag !== undefined) {
@@ -77,7 +77,10 @@ function resolveTools({ flag, saved, detected } = {}) {
       reason: `detected: ${detected.signals.join(', ')}`,
     };
   }
-  return { tools: manifest.validateTools([...manifest.VALID_TOOLS]), reason: 'default' };
+  throw new Error(
+    'No install target: no saved choice and no AI coding tool detected. Pass ' +
+      '--tools=claude (.claude/skills), --tools=agents (.agents/skills) or --tools=claude,agents (both).'
+  );
 }
 
 /**
@@ -89,7 +92,8 @@ function resolveTools({ flag, saved, detected } = {}) {
  * @param {string} targetRoot - the host project root to set up.
  * @param {object} [opts]
  * @param {string[]} [opts.tools] - the `--tools` choice (validated); when
- *   omitted the saved manifest choice, else the default, is used.
+ *   omitted the saved manifest choice, else detection, is used (throws when
+ *   detection finds nothing).
  * @param {Function} [opts.detect] - `(hostRoot) => {tools, signals}`; only
  *   consulted when there is neither a flag nor a saved choice. Injectable so
  *   tests never depend on the real PATH.
