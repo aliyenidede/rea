@@ -27,13 +27,13 @@
  * Node built-ins only, plus the sibling modules listed above.
  *
  * Exported API:
- *   HOST_LAYOUT              - the host-layout descriptor this orchestrator
- *                               wires today ({ tool: 'claude' }). Adding a
- *                               new host tool is a data addition to
- *                               place.js's LAYOUT table plus this
- *                               descriptor — never a scattered layout
- *                               literal in this file.
- *   run(targetRoot, opts)    - opts: { sourceRoot =
+ *   HOST_LAYOUT              - the default target set ({ tools: ['claude',
+ *                               'agents'] }). Adding a host tool is a data
+ *                               addition to place.js's LAYOUT.targets and
+ *                               manifest.VALID_TOOLS.
+ *   resolveTools({flag, saved}) - flag > saved > default; returns
+ *                               { tools, reason }.
+ *   run(targetRoot, opts)    - opts: { tools, sourceRoot =
  *                               path.resolve(__dirname, '..') }. Runs the
  *                               full setup pipeline against targetRoot,
  *                               reading source content from sourceRoot (the
@@ -54,13 +54,31 @@ const { writeShims } = require('./shims.js');
 const { prune } = require('./prune.js');
 
 /**
- * The host-layout descriptor this orchestrator wires today. `tool` selects
- * the per-tool copy layout from place.js's LAYOUT table by name. Adding a
- * new host tool means adding a data entry to that table (and, eventually,
- * letting this descriptor vary) — not scattering a new layout literal
- * through this orchestrator.
+ * The host-layout descriptor this orchestrator wires: `tools` is the default
+ * target set used when neither `--tools` nor a saved manifest choice exists.
+ * Per-target paths live in place.js's LAYOUT.targets, never here.
  */
-const HOST_LAYOUT = { tool: 'claude' };
+const HOST_LAYOUT = { tools: [...manifest.VALID_TOOLS] };
+
+/**
+ * Resolves which targets this run installs into. Precedence: the `--tools`
+ * flag, then the choice saved in the manifest, then the default (both
+ * targets). Both the flag and the saved value are validated against the
+ * allowlist (throws on an unknown value). Never reads stdin or prompts.
+ * This is the one seam where auto-detection plugs in later.
+ *
+ * @param {{flag?: string[], saved?: string[]}} sources
+ * @returns {{tools: string[], reason: 'flag'|'saved'|'default'}}
+ */
+function resolveTools({ flag, saved } = {}) {
+  if (flag !== undefined) {
+    return { tools: manifest.validateTools(flag), reason: 'flag' };
+  }
+  if (saved !== undefined) {
+    return { tools: manifest.validateTools(saved), reason: 'saved' };
+  }
+  return { tools: manifest.validateTools(HOST_LAYOUT.tools), reason: 'default' };
+}
 
 /**
  * Runs the full setup pipeline against `targetRoot`: load the pre-run
@@ -70,12 +88,14 @@ const HOST_LAYOUT = { tool: 'claude' };
  *
  * @param {string} targetRoot - the host project root to set up.
  * @param {object} [opts]
+ * @param {string[]} [opts.tools] - the `--tools` choice (validated); when
+ *   omitted the saved manifest choice, else the default, is used.
  * @param {string} [opts.sourceRoot] - the readev-tools package root containing
  *   `templates/` and `core/`. Defaults to this package's own root; tests
  *   inject a fixture tree here.
  * @returns {{placed: number, pruned: string[], failed: string[]}}
  */
-function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
+function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools } = {}) {
   targetRoot = path.resolve(targetRoot);
   sourceRoot = path.resolve(sourceRoot);
 
@@ -84,9 +104,14 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
   const preRun = manifest.load(targetRoot);
   const previouslyOwned = manifest.listOwned(preRun);
 
+  // Resolve (and validate) the targets BEFORE any write, so an invalid
+  // choice places nothing.
+  const resolved = resolveTools({ flag: tools, saved: preRun.tools });
+
   // 2. Build a FRESH manifest for this run and place into it.
   const current = manifest.createEmptyManifest();
-  place(sourceRoot, targetRoot, current, HOST_LAYOUT.tool);
+  current.tools = resolved.tools;
+  place(sourceRoot, targetRoot, current, resolved.tools);
 
   // 3. Shims (AGENTS.md / CLAUDE.md managed blocks) also record into the
   // same fresh manifest.
@@ -129,5 +154,6 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
 
 module.exports = {
   HOST_LAYOUT,
+  resolveTools,
   run,
 };

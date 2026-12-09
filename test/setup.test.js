@@ -479,3 +479,71 @@ test('run(): over an old manifest with a stale shimRegion for the retired settin
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// --tools targets with a saved choice (plan 0014 U6)
+// ---------------------------------------------------------------------------
+
+test('run(): no flag and no saved choice installs both targets and saves tools in the manifest', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.agents/skills/c/references/x.md')));
+    assert.deepEqual(manifest.load(targetRoot).tools, ['claude', 'agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): tools=["agents"] places only .agents/skills; a later run without tools reuses the saved choice', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['agents'] });
+    assert.ok(fs.existsSync(path.join(targetRoot, '.agents/skills/a/SKILL.md')));
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false);
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false, 'saved choice reused');
+    assert.deepEqual(manifest.load(targetRoot).tools, ['agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): changing both -> claude prunes the deselected .agents/skills owned files', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude', 'agents'] });
+    const res = run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] });
+    assert.ok(res.pruned.includes('.agents/skills/a/SKILL.md'));
+    assert.equal(fs.existsSync(path.join(targetRoot, '.agents/skills/a/SKILL.md')), false);
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.deepEqual(manifest.load(targetRoot).tools, ['claude']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): an invalid tools value (flag or saved) throws naming valid values and places nothing', () => {
+  const { resolveTools } = require('../src/setup.js');
+  assert.throws(() => resolveTools({ flag: ['constructor'] }), /claude, agents/);
+  assert.throws(() => resolveTools({ saved: ['cursor'] }), /claude, agents/);
+  const targetRoot = makeTmpRoot();
+  try {
+    assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['cursor'] }), /claude, agents/);
+    assert.deepEqual(fs.readdirSync(targetRoot), []);
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["constructor"]}');
+    assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }), /claude, agents/);
+    assert.equal(fs.existsSync(path.join(targetRoot, 'core')), false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('resolveTools(): flag beats saved beats default, and reports the reason', () => {
+  const { resolveTools } = require('../src/setup.js');
+  assert.deepEqual(resolveTools({ flag: ['agents'], saved: ['claude'] }), { tools: ['agents'], reason: 'flag' });
+  assert.deepEqual(resolveTools({ saved: ['claude'] }), { tools: ['claude'], reason: 'saved' });
+  assert.deepEqual(resolveTools({}), { tools: ['claude', 'agents'], reason: 'default' });
+});

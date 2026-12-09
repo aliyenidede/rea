@@ -272,3 +272,38 @@ test(
     }
   }
 );
+
+test('validateTools() accepts the allowlist, returns canonical order, and rejects everything else naming valid values', () => {
+  assert.deepEqual(manifest.validateTools(['agents', 'claude', 'agents']), ['claude', 'agents']);
+  assert.deepEqual(manifest.validateTools(['agents']), ['agents']);
+  for (const bad of [[], 'claude', undefined, null, ['cursor'], ['constructor'], ['__proto__'], [''], [1], ['claude', 'hasOwnProperty']]) {
+    assert.throws(() => manifest.validateTools(bad), /claude, agents/, JSON.stringify(bad));
+  }
+});
+
+test('tools round-trips through save/load, and an absent field stays undefined', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    const m = manifest.createEmptyManifest();
+    manifest.save(targetRoot, m);
+    assert.equal(manifest.load(targetRoot).tools, undefined);
+    m.tools = ['agents'];
+    manifest.save(targetRoot, m);
+    assert.deepEqual(manifest.load(targetRoot).tools, ['agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('load() throws naming the valid values when the saved tools field is not on the allowlist', () => {
+  for (const bad of ['["constructor"]', '"claude"', '[]', '["cursor"]']) {
+    const targetRoot = makeTmpRoot();
+    try {
+      fs.mkdirSync(path.join(targetRoot, '.rea'));
+      fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), `{"tools": ${bad}}`);
+      assert.throws(() => manifest.load(targetRoot), /claude, agents/, bad);
+    } finally {
+      fs.rmSync(targetRoot, { recursive: true, force: true });
+    }
+  }
+});

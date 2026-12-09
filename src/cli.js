@@ -38,6 +38,7 @@
  * an installed package.
  */
 const PACKAGE_VERSION = require('../package.json').version;
+const manifest = require('./manifest.js');
 
 /**
  * Recognized flag tokens. Any argv token starting with one or more dashes
@@ -49,6 +50,9 @@ const PACKAGE_VERSION = require('../package.json').version;
  * place a future flag is registered.
  */
 const KNOWN_FLAGS = new Set();
+
+/** Value-carrying flags, written `--name=value`; matched by prefix. */
+const TOOLS_FLAG_PREFIX = '--tools=';
 
 /**
  * Parses raw CLI argv (post `process.argv.slice(2)`) into a plain args
@@ -69,6 +73,19 @@ function parseArgs(argv) {
 }
 
 /**
+ * Extracts `--tools=a,b` from argv (the last occurrence wins). Returns
+ * undefined when absent, else the raw comma-split values — validation
+ * against the allowlist happens in manifest.validateTools (see cli()).
+ */
+function parseToolsFlag(argv) {
+  const tokens = argv.filter((a) => a.startsWith(TOOLS_FLAG_PREFIX));
+  if (tokens.length === 0) {
+    return undefined;
+  }
+  return tokens[tokens.length - 1].slice(TOOLS_FLAG_PREFIX.length).split(',');
+}
+
+/**
  * Scans argv for a token that looks like an option (starts with `-` or
  * `--`) but is not a recognized flag. Returns the first such token, or null
  * if every dash-prefixed token is recognized. Used by `cli()` to reject
@@ -77,7 +94,7 @@ function parseArgs(argv) {
  */
 function findUnknownOption(argv) {
   for (const a of argv) {
-    if (a.startsWith('-') && !KNOWN_FLAGS.has(a)) {
+    if (a.startsWith('-') && !KNOWN_FLAGS.has(a) && !a.startsWith(TOOLS_FLAG_PREFIX)) {
       return a;
     }
   }
@@ -155,7 +172,7 @@ function loadVerify() {
  * `setup` verb handler: dispatches to the setup orchestrator (4b-6) when
  * present, otherwise prints a graceful placeholder. Returns an exit code.
  */
-function handleSetup(target) {
+function handleSetup(target, tools) {
   const s = loadSetup();
   if (!s) {
     console.log('readev-tools setup: orchestrator arrives in a later release');
@@ -167,7 +184,7 @@ function handleSetup(target) {
   // Map the result to a numeric exit code here rather than passing the
   // object through. Null-safe: a stub/older run() that returns a bare object
   // without a `.failed` array must still yield 0, not throw.
-  const result = s.run(target);
+  const result = tools === undefined ? s.run(target) : s.run(target, { tools });
   printSetupReport(result);
   return result && Array.isArray(result.failed) && result.failed.length > 0 ? 1 : 0;
 }
@@ -246,6 +263,8 @@ function usageText() {
   return [
     'Usage: readev-tools <setup|verify> [target]',
     '  setup   [target]              place or refresh the toolkit (always writes)',
+    '          --tools=claude,agents  install targets: claude (.claude/skills), agents',
+    '                                 (.agents/skills) or both; saved for later runs',
     '  verify  [target]              read-only health check',
     '',
     '  -h, --help                    show this help and exit',
@@ -274,7 +293,7 @@ const FULL_FLAG_HINT =
   '`/rea-init --full` inside your AI coding tool.';
 
 const DISPATCH = {
-  setup: (target) => handleSetup(target),
+  setup: (target, tools) => handleSetup(target, tools),
   verify: (target) => handleVerify(target),
 };
 
@@ -319,7 +338,17 @@ function cli(argv) {
     printUsage();
     return 1;
   }
-  return handler(target);
+  let tools;
+  const rawTools = parseToolsFlag(argv);
+  if (rawTools !== undefined) {
+    try {
+      tools = manifest.validateTools(rawTools);
+    } catch (err) {
+      console.error(`readev-tools: ${err.message}`);
+      return 1;
+    }
+  }
+  return handler(target, tools);
 }
 
 module.exports = {

@@ -512,3 +512,64 @@ test('after all cli.js dispatch tests, src/verify.js on disk is exactly as it wa
     assert.equal(fs.readFileSync(VERIFY_PATH, 'utf8'), REAL_VERIFY_CONTENT);
   }
 });
+
+test('cli(["setup", "/tmp/x", "--tools=agents,claude"]) passes validated canonical tools to setup.run()', () => {
+  const callLogPath = path
+    .join(os.tmpdir(), `rea-cli-test-tools-${process.pid}.json`)
+    .replace(/\\/g, '/');
+  fs.rmSync(callLogPath, { force: true });
+  withTempSetup(
+    [
+      "'use strict';",
+      'const fs = require("node:fs");',
+      'module.exports = {',
+      '  run(target, opts) {',
+      `    fs.writeFileSync('${callLogPath}', JSON.stringify({ target, opts }));`,
+      '    return { placed: 1, pruned: [], failed: [] };',
+      '  },',
+      '};',
+      '',
+    ].join('\n'),
+    () => {
+      try {
+        const { result } = captureConsole(() => cliModule.cli(['setup', '/tmp/x', '--tools=agents,claude']));
+        assert.equal(result, 0);
+        assert.deepEqual(JSON.parse(fs.readFileSync(callLogPath, 'utf8')).opts, { tools: ['claude', 'agents'] });
+      } finally {
+        fs.rmSync(callLogPath, { force: true });
+      }
+    }
+  );
+});
+
+test('cli(["setup", target, "--tools=constructor"]) exits non-zero naming valid values and never reaches setup.run()', () => {
+  const root = makeTmpRoot();
+  try {
+    for (const bad of ['--tools=constructor', '--tools=cursor', '--tools=', '--tools=claude,nope']) {
+      const { result, err } = captureConsole(() => cliModule.cli(['setup', root, bad]));
+      assert.notEqual(result, 0, bad);
+      assert.match(err, /claude, agents/, bad);
+    }
+    assert.deepEqual(fs.readdirSync(root), [], 'nothing placed');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('cli(["setup", target, "--tools=claude"]) end to end places only .claude/skills and saves the choice', () => {
+  const root = makeTmpRoot();
+  try {
+    const { result } = captureConsole(() => cliModule.cli(['setup', root, '--tools=claude']));
+    assert.equal(result, 0);
+    assert.ok(fs.existsSync(path.join(root, '.claude', 'skills')));
+    assert.equal(fs.existsSync(path.join(root, '.agents')), false);
+    assert.deepEqual(manifest.load(root).tools, ['claude']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('cli(["--help"]) documents --tools', () => {
+  const { out } = captureConsole(() => cliModule.cli(['--help']));
+  assert.match(out, /--tools=claude,agents/);
+});

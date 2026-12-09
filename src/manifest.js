@@ -20,6 +20,11 @@
  *   MANIFEST_REL_PATH                          - fixed manifest path, relative to targetRoot
  *                                                 ('.rea/.rea-manifest.json')
  *   MANIFEST_VERSION                            - current manifest schema version (integer)
+ *   VALID_TOOLS                                 - the allowlist of install targets ['claude', 'agents']
+ *   validateTools(value)                        - returns the canonical (allowlist-ordered, de-duped)
+ *                                                 array for a non-empty array of allowlisted strings;
+ *                                                 throws an Error naming the valid values otherwise.
+ *                                                 The one validator for flag, manifest and verify.
  *   normalizeRelPath(inputPath, [targetRoot])   - returns a forward-slash relative path. If
  *                                                 targetRoot is given and inputPath is absolute,
  *                                                 inputPath is relativized against targetRoot
@@ -30,7 +35,9 @@
  *   load(targetRoot)                            - reads + parses the manifest; missing file
  *                                                 returns createEmptyManifest(). A partial/old
  *                                                 schema manifest is backfilled to a well-formed
- *                                                 shape; invalid JSON throws a contextual error.
+ *                                                 shape; invalid JSON throws a contextual error. A
+ *                                                 saved `tools` field is validated via validateTools
+ *                                                 (an unknown value throws); absent stays undefined.
  *   recordOwned(manifest, relPath)              - adds a normalized path to
  *                                                 manifest.ownedFiles (de-duped). Mutates and
  *                                                 returns the manifest. Throws if relPath is
@@ -58,6 +65,28 @@ const safePath = require('./safe-path');
 
 const MANIFEST_REL_PATH = '.rea/.rea-manifest.json';
 const MANIFEST_VERSION = 1;
+
+/** The install targets setup may place skills into; the single allowlist. */
+const VALID_TOOLS = Object.freeze(['claude', 'agents']);
+
+/**
+ * Validates a tools choice (from `--tools` or a loaded manifest) against
+ * VALID_TOOLS. Membership is an array-includes on plain strings, so inherited
+ * keys such as `constructor` or `__proto__` can never pass. Returns the
+ * canonical array (allowlist order, de-duped); throws naming the valid values.
+ */
+function validateTools(value) {
+  const valid = `Valid values: ${VALID_TOOLS.join(', ')}.`;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`Invalid tools choice: expected a non-empty list. ${valid}`);
+  }
+  for (const item of value) {
+    if (typeof item !== 'string' || !VALID_TOOLS.includes(item)) {
+      throw new Error(`Invalid tools value ${JSON.stringify(item)}. ${valid}`);
+    }
+  }
+  return VALID_TOOLS.filter((tool) => value.includes(tool));
+}
 
 /**
  * Returns a forward-slash relative path.
@@ -119,6 +148,13 @@ function load(targetRoot) {
   }
   if (parsed.version === undefined) {
     parsed.version = MANIFEST_VERSION;
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed, 'tools')) {
+    try {
+      parsed.tools = validateTools(parsed.tools);
+    } catch (err) {
+      throw new Error(`Manifest at ${manifestPath} has an invalid "tools" field: ${err.message}`);
+    }
   }
   return parsed;
 }
@@ -208,6 +244,8 @@ function save(targetRoot, manifestObj) {
 module.exports = {
   MANIFEST_REL_PATH,
   MANIFEST_VERSION,
+  VALID_TOOLS,
+  validateTools,
   normalizeRelPath,
   createEmptyManifest,
   load,

@@ -147,7 +147,7 @@ test('place() throws on an unknown tool', () => {
   const targetRoot = makeTmpRoot();
   try {
     const m = manifest.load(targetRoot);
-    assert.throws(() => place(SOURCE_ROOT, targetRoot, m, 'nonexistent-tool'));
+    assert.throws(() => place(SOURCE_ROOT, targetRoot, m, ['nonexistent-tool']), /claude, agents/);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
@@ -436,6 +436,7 @@ test('copyTree() refuses a symlinked DESTINATION parent that escapes the root, w
 });
 
 test('place() copies a LAYOUT dirs entry with recursive: true as a tree and records it in the manifest', () => {
+  let saved;
   const src = makeTmpRoot();
   const targetRoot = makeTmpRoot();
   try {
@@ -443,42 +444,45 @@ test('place() copies a LAYOUT dirs entry with recursive: true as a tree and reco
     writeFile(src, 'tree/s/references/r.md');
     writeFile(src, 'tree/README.md');
     fs.mkdirSync(path.join(src, 'templates', '.rea'), { recursive: true });
-    LAYOUT.__recursiveTest = {
-      dirs: [{ srcDir: 'tree', destDir: 'dest', exclude: ['README.md'], recursive: true }],
-      reaScaffoldSrcDir: 'templates/.rea',
-      reaScaffoldDestDir: '.rea',
-    };
+    saved = { claude: LAYOUT.targets.claude, dirs: LAYOUT.shared.dirs };
+    LAYOUT.targets.claude = { srcDir: 'tree', destDir: 'dest', exclude: ['README.md'], recursive: true };
+    LAYOUT.shared.dirs = [];
     const m = manifest.load(targetRoot);
-    place(src, targetRoot, m, '__recursiveTest');
+    place(src, targetRoot, m, ['claude']);
     assert.ok(fs.existsSync(path.join(targetRoot, 'dest', 's', 'references', 'r.md')));
     assert.equal(fs.existsSync(path.join(targetRoot, 'dest', 'README.md')), false);
     assert.ok(m.ownedFiles.includes('dest/s/SKILL.md'));
     assert.ok(m.ownedFiles.includes('dest/s/references/r.md'));
   } finally {
-    delete LAYOUT.__recursiveTest;
+    if (saved) {
+      LAYOUT.targets.claude = saved.claude;
+      LAYOUT.shared.dirs = saved.dirs;
+    }
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
 
 test('flat LAYOUT dirs still copy only top-level files (subdirectories ignored)', () => {
+  let saved;
   const src = makeTmpRoot();
   const targetRoot = makeTmpRoot();
   try {
     writeFile(src, 'tree/top.md');
     writeFile(src, 'tree/sub/nested.md');
     fs.mkdirSync(path.join(src, 'templates', '.rea'), { recursive: true });
-    LAYOUT.__flatTest = {
-      dirs: [{ srcDir: 'tree', destDir: 'dest' }],
-      reaScaffoldSrcDir: 'templates/.rea',
-      reaScaffoldDestDir: '.rea',
-    };
+    saved = { claude: LAYOUT.targets.claude, dirs: LAYOUT.shared.dirs };
+    LAYOUT.targets.claude = { srcDir: 'tree', destDir: 'dest' };
+    LAYOUT.shared.dirs = [];
     const m = manifest.load(targetRoot);
-    place(src, targetRoot, m, '__flatTest');
+    place(src, targetRoot, m, ['claude']);
     assert.deepEqual(m.ownedFiles, ['dest/top.md']);
     assert.equal(fs.existsSync(path.join(targetRoot, 'dest', 'sub')), false);
   } finally {
-    delete LAYOUT.__flatTest;
+    if (saved) {
+      LAYOUT.targets.claude = saved.claude;
+      LAYOUT.shared.dirs = saved.dirs;
+    }
     fs.rmSync(src, { recursive: true, force: true });
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
@@ -532,4 +536,47 @@ test('copyTree() refuses a symlink planted at a NESTED destination subdirectory'
     fs.rmSync(outside, { recursive: true, force: true });
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
+});
+
+test('place() with tools ["claude"] / ["agents"] / both places skills only into the chosen skills dirs, core and scaffold always', () => {
+  const cases = [
+    [['claude'], true, false],
+    [['agents'], false, true],
+    [['claude', 'agents'], true, true],
+  ];
+  for (const [tools, wantClaude, wantAgents] of cases) {
+    const targetRoot = makeTmpRoot();
+    try {
+      const m = manifest.load(targetRoot);
+      place(SOURCE_ROOT, targetRoot, m, tools);
+      assert.equal(fs.existsSync(path.join(targetRoot, '.claude', 'skills')), wantClaude, `${tools} claude`);
+      assert.equal(fs.existsSync(path.join(targetRoot, '.agents', 'skills')), wantAgents, `${tools} agents`);
+      assert.ok(fs.existsSync(path.join(targetRoot, 'core', 'principles.md')));
+      assert.ok(fs.existsSync(path.join(targetRoot, '.rea', 'knowledge', 'README.md')));
+      assert.equal(m.ownedFiles.some((f) => f.startsWith('.claude/skills/')), wantClaude);
+      assert.equal(m.ownedFiles.some((f) => f.startsWith('.agents/skills/')), wantAgents);
+    } finally {
+      fs.rmSync(targetRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+test('place() rejects inherited-key tools (constructor, __proto__) before writing anything', () => {
+  for (const bad of ['constructor', '__proto__', 'toString']) {
+    const targetRoot = makeTmpRoot();
+    try {
+      const m = manifest.load(targetRoot);
+      assert.throws(() => place(SOURCE_ROOT, targetRoot, m, [bad]), /claude, agents/);
+      assert.deepEqual(fs.readdirSync(targetRoot), []);
+    } finally {
+      fs.rmSync(targetRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+test('LAYOUT has one shared part plus exactly one skills entry per valid tool, no duplicates', () => {
+  assert.deepEqual(Object.keys(LAYOUT.targets).sort(), [...manifest.VALID_TOOLS].sort());
+  const dests = Object.values(LAYOUT.targets).map((t) => t.destDir);
+  assert.equal(new Set(dests).size, dests.length);
+  assert.ok(LAYOUT.shared.dirs.every((d) => !d.destDir.endsWith('/skills')));
 });

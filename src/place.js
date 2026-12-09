@@ -12,15 +12,15 @@
  * authoring logic ("CLI is dumb, Claude is smart") — it only places files
  * that already exist in `sourceRoot`.
  *
- * Layout is DATA: LAYOUT maps a tool name (e.g. 'claude') to a list of
- * source-dir -> host-dest-dir copies (flat or recursive, with an optional
- * exclude list), plus the `.rea/` scaffold source/dest dirs. Adding a new host tool
- * is a data addition to LAYOUT, not new copy logic.
+ * Layout is DATA: LAYOUT.shared holds the parts placed once (core, the `.rea/`
+ * scaffold); LAYOUT.targets maps each tool name (e.g. 'claude', 'agents') to one
+ * skills source-dir -> host-dest-dir copy. Adding a new host tool is a data
+ * addition to LAYOUT.targets (and manifest.VALID_TOOLS), not new copy logic.
  *
  * Exported API:
  *   LAYOUT                                    - the per-tool layout table (data)
- *   place(sourceRoot, targetRoot, manifest, [tool='claude'])
- *                                              - copies every file per LAYOUT[tool], creating
+ *   place(sourceRoot, targetRoot, manifest, [tools=VALID_TOOLS])
+ *                                              - copies every file per LAYOUT.shared + LAYOUT.targets[tool], creating
  *                                                parent dirs, excluding per-dir exclusions, and
  *                                                placing the `.rea/` typed scaffold (only adding
  *                                                the README where a typed dir is missing/empty —
@@ -37,19 +37,22 @@ const manifest = require('./manifest.js');
 const safePath = require('./safe-path.js');
 
 /**
- * Per-tool host layout, as data. Each `dirs` entry copies source-dir -> host-dest-dir:
+ * Host layout, as data. Each dir spec copies source-dir -> host-dest-dir:
  * flat by default, the whole tree with `recursive: true`; `exclude` names are skipped. The
  * `.rea/` scaffold is handled separately (`reaScaffoldSrcDir`/`reaScaffoldDestDir`)
  * because it has "only add what's missing" semantics rather than a plain copy.
  */
 const LAYOUT = {
-  claude: {
-    dirs: [
-      { srcDir: 'templates/skills', destDir: '.claude/skills', exclude: ['README.md'], recursive: true },
-      { srcDir: 'core', destDir: 'core', exclude: ['README.md'] },
-    ],
+  // Placed once regardless of the chosen targets.
+  shared: {
+    dirs: [{ srcDir: 'core', destDir: 'core', exclude: ['README.md'] }],
     reaScaffoldSrcDir: 'templates/.rea',
     reaScaffoldDestDir: '.rea',
+  },
+  // One skills entry per target; keys are exactly manifest.VALID_TOOLS.
+  targets: {
+    claude: { srcDir: 'templates/skills', destDir: '.claude/skills', exclude: ['README.md'], recursive: true },
+    agents: { srcDir: 'templates/skills', destDir: '.agents/skills', exclude: ['README.md'], recursive: true },
   },
 };
 
@@ -182,12 +185,13 @@ function placeReaScaffold(sourceRoot, targetRoot, srcRelDir, destRelDir, manifes
 }
 
 /**
- * Places the readev-tools source content into `targetRoot` per LAYOUT[tool]:
- * the skills tree (recursive), the core reference trio,
- * and the `.rea/` typed scaffold. Records every written path in
- * `manifestObj` (mutated). Returns `manifestObj`.
+ * Places the readev-tools source content into `targetRoot`: the shared parts
+ * (core reference trio, `.rea/` typed scaffold) plus the skills tree for each
+ * chosen target. Records every written path in `manifestObj` (mutated).
+ * `tools` is validated against the manifest allowlist (throws on an unknown
+ * value); it defaults to every valid target. Returns `manifestObj`.
  */
-function place(sourceRoot, targetRoot, manifestObj, tool = 'claude') {
+function place(sourceRoot, targetRoot, manifestObj, tools = manifest.VALID_TOOLS) {
   // Resolve both roots to absolute paths up front (mirrors shims.js/prune.js).
   // A relative targetRoot would otherwise flow into path.join() dest paths as
   // a relative path, which manifest.normalizeRelPath() only relativizes when
@@ -196,12 +200,13 @@ function place(sourceRoot, targetRoot, manifestObj, tool = 'claude') {
   sourceRoot = path.resolve(sourceRoot);
   targetRoot = path.resolve(targetRoot);
 
-  const layout = LAYOUT[tool];
-  if (!layout) {
-    throw new Error(`place(): unknown tool "${tool}". Known tools: ${Object.keys(LAYOUT).join(', ')}`);
-  }
+  const chosen = manifest.validateTools(tools);
+  const dirSpecs = [
+    ...LAYOUT.shared.dirs,
+    ...chosen.map((tool) => LAYOUT.targets[tool]),
+  ];
 
-  for (const dirSpec of layout.dirs) {
+  for (const dirSpec of dirSpecs) {
     const srcDirAbs = path.join(sourceRoot, dirSpec.srcDir);
     const destDirAbs = path.join(targetRoot, dirSpec.destDir);
     if (dirSpec.recursive) {
@@ -216,8 +221,8 @@ function place(sourceRoot, targetRoot, manifestObj, tool = 'claude') {
   placeReaScaffold(
     sourceRoot,
     targetRoot,
-    layout.reaScaffoldSrcDir,
-    layout.reaScaffoldDestDir,
+    LAYOUT.shared.reaScaffoldSrcDir,
+    LAYOUT.shared.reaScaffoldDestDir,
     manifestObj
   );
 
