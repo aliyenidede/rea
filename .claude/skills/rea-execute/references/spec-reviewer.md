@@ -1,9 +1,4 @@
----
-name: spec-reviewer
-description: "Use after implementation to verify the work matches the original requirement. Compares diff against plan requirements."
-tools: Read, Glob, Grep, Bash
-model: sonnet
----
+# Spec Reviewer
 
 Principles: K
 

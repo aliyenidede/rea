@@ -1,11 +1,19 @@
 ---
 name: rea-plan
-description: "Synthesises rea-grill's brief into a layered spec / plan / todo — a dependency-graph plan.md, a smart-zone-sized todo.md — through a plan-validator + plan-reviewer pipeline with a mandatory human checkpoint. Use once a brief is approved and ready to become an executable plan."
+description: "Turns an approved brief.md in .rea/plans/ into spec.md, plan.md and todo.md, validated and adversarially reviewed with a human checkpoint. Use only when the user asks to plan a brief or build the plan. Do not use for interviewing, executing, or one-off tasks."
 ---
 
 Principles: B, H (`core/principles.md`)
 
-The user has an approved brief and wants an executable plan built from it. This command reads
+**First, check how this was invoked.** If the user asked in words (in any language) to plan the
+brief, or named or slash-invoked this skill, start immediately with no confirmation. If it is only
+your own idea, do not start: suggest it in one sentence and wait.
+
+**Subagent hand-offs.** Every prompt under `references/` is handed off the same way: give
+`references/<file>.md` to a fresh subagent as its instructions; if your tool has none, follow it
+yourself. This skill never assumes a particular tool's subagent API.
+
+The user has an approved brief and wants an executable plan built from it. This skill reads
 `rea-grill`'s `brief.md` and synthesises it into a layered spec / plan / todo — it never
 re-interviews on ground the brief already settled. Run the pipeline below: draft the three files,
 validate them mechanically, checkpoint any real decision with the human, then review them
@@ -42,23 +50,23 @@ Planning: .rea/plans/<NNNN>-<slug>/brief.md
 
 Read `brief.md`'s five fixed sections, in order: `## Goal` / `## Context` / `## Decisions
 resolved` / `## Open questions` / `## Scope`. This is the identical section list `rea-grill`
-writes — the fixed contract between the two commands.
+writes — the fixed contract between the two skills.
 
 - `## Goal` and `## Scope` drive `spec.md`'s what/why/scope.
-- `## Context` is the codebase grounding already gathered — do not re-run `explorer` over ground
+- `## Context` is the codebase grounding already gathered — do not re-explore ground
   it already covers.
 - `## Decisions resolved` are settled — never re-ask them, never re-litigate them at the Checkpoint
   (Step 5).
-- `## Open questions` split in two: anything `explorer` can resolve as a fact belongs in Step 2;
+- `## Open questions` split in two: anything codebase exploration can resolve as a fact belongs in Step 2;
   anything that is a genuine choice becomes a Checkpoint decision in Step 5 instead of being
   silently picked here.
 
-## Step 2 — Fill technical gaps (explorer)
+## Step 2 — Fill technical gaps (explore the codebase)
 
-Use the `explorer` agent for whatever the brief's `## Context` does not already cover but the plan
+Explore the codebase with your tool's own search and exploration (a subagent if available) for whatever the brief's `## Context` does not already cover but the plan
 needs to be concrete: exact file paths, module boundaries, existing patterns to follow — the
 detail `todo.md`'s `Files:` field requires. Also resolve any `## Open questions` item that turns
-out to be a fact this way. Skip `explorer` entirely if the brief already grounds everything the
+out to be a fact this way. Skip exploration entirely if the brief already grounds everything the
 plan needs.
 
 ## Step 3 — Draft spec.md / plan.md / todo.md
@@ -105,7 +113,7 @@ later.
 
 ## Step 4 — Plan validation (plan-validator)
 
-Do not skip this. Call the `plan-validator` agent with the drafted `plan.md` and `todo.md` (and
+Do not skip this. Hand off `references/plan-validator.md` (to a fresh subagent as its instructions; if your tool has none, follow it yourself) with the drafted `plan.md` and `todo.md` (and
 the project root). It mechanically checks rule compliance (against `AGENTS.md`), architecture
 placement, plan↔todo coverage in both directions, and frontier computability (no dangling
 `Depends on`, no cycles, well-formed `Status:`).
@@ -140,7 +148,10 @@ Always show the human a summary before going further, even if everything looks s
 
 ## Step 6 — Adversarial review (plan-reviewer)
 
-Call the `plan-reviewer` agent with `plan.md` and `todo.md`.
+A model must not review its own work, so the reviewer runs as a fresh subagent that did not write
+the plan: give it `references/plan-reviewer.md` as its instructions, with `plan.md` and `todo.md`.
+If your tool has no subagent feature, follow the reviewer prompt yourself — and tell the user once
+per run that review fell back to inline self-review, which is weaker.
 
 **The pre-mortem is mandatory** — `plan-reviewer` runs it before returning PASS. Do not treat a
 PASS as final if you can see an unmitigated high-probability failure cause yourself; if so, raise
@@ -203,7 +214,7 @@ then ask again. Do not hand off until the human confirms.
 - **Never re-interview.** `## Decisions resolved` in `brief.md` is settled; only a genuinely new
   open question earns a Checkpoint entry.
 - **`NEXT:` is retired.** Progress lives entirely in each unit's `Status:` field in `todo.md` (see
-  `core/rea-schema.md`) — this command never writes or scans for a `NEXT:` marker.
+  `core/rea-schema.md`) — this skill never writes or scans for a `NEXT:` marker.
 - **`plan.md` is the dependency graph only.** No file paths, no algorithm dump — `todo.md` carries
   the per-unit detail.
 - **Each field lives in exactly one file.** `Depends on` only in `plan.md`; `Files:` / `Done

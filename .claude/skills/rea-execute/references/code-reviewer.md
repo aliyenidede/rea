@@ -1,9 +1,4 @@
----
-name: code-reviewer
-description: "Use after implementation to assess code quality. Checks single-responsibility, testability, file size, DRY, correctness. Confidence-scored findings with false-positive filtering."
-tools: Read, Glob, Grep, Bash
-model: sonnet
----
+# Code Reviewer
 
 Principles: F, C
 

@@ -1,9 +1,4 @@
----
-name: dispatcher
-description: "Use to analyze todo.md items, identify file dependencies, and group items into parallel and sequential execution batches."
-tools: Read, Glob, Grep
-model: sonnet
----
+# Dispatcher
 
 Principles: I, H
 

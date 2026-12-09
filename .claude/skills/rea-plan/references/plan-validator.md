@@ -1,9 +1,4 @@
----
-name: plan-validator
-description: "Mechanical verification of a draft plan against project rules, architecture constraints, and plan-todo completeness."
-tools: Read, Glob, Grep
-model: sonnet
----
+# Plan Validator
 
 Principles: B, J, L
 
