@@ -284,9 +284,10 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
   const targetRoot = makeTmpRoot();
   // node:fs is a singleton module instance shared by every `require('node:fs')`
   // call in this process, including the one inside src/prune.js — patching
-  // `fs.rmSync` here is therefore visible to prune()'s own delete call, with
+  // `fs.unlinkSync` here is therefore visible to prune()'s own delete call, with
   // no need to touch/monkeypatch src/prune.js itself.
   const originalRmSync = fs.rmSync;
+  const originalUnlinkSync = fs.unlinkSync;
   try {
     // Run 1: both a.md and b.md are placed.
     run(targetRoot, { sourceRoot: fixtureRoot });
@@ -298,14 +299,14 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
     fs.unlinkSync(path.join(fixtureRoot, 'templates', 'skills', 'b', 'SKILL.md'));
 
     // Simulate a locked/undeletable file (e.g. EBUSY/EPERM on Windows): make
-    // rmSync throw only for b.md's resolved path, pass every other call
+    // unlinkSync throw only for b.md's resolved path, pass every other call
     // through untouched.
     const resolvedBPath = path.resolve(bPath);
-    fs.rmSync = (target, options) => {
+    fs.unlinkSync = (target) => {
       if (path.resolve(target) === resolvedBPath) {
         throw new Error('simulated EBUSY: file is locked');
       }
-      return originalRmSync(target, options);
+      return originalUnlinkSync(target);
     };
 
     const { result: run2 } = captureConsole(() => run(targetRoot, { sourceRoot: fixtureRoot }));
@@ -338,7 +339,7 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
         'so the next run retries pruning it'
     );
   } finally {
-    fs.rmSync = originalRmSync;
+    fs.unlinkSync = originalUnlinkSync;
     originalRmSync(targetRoot, { recursive: true, force: true });
     originalRmSync(fixtureRoot, { recursive: true, force: true });
   }

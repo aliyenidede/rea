@@ -121,6 +121,7 @@ function makeTmpRoot() {
 function buildHealthyFixture() {
   const targetRoot = makeTmpRoot();
   const m = manifest.createEmptyManifest();
+  m.tools = [...manifest.VALID_TOOLS];
   place(REPO_ROOT, targetRoot, m);
   writeShims(REPO_ROOT, targetRoot, m);
   manifest.save(targetRoot, m);
