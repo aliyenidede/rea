@@ -21,18 +21,16 @@
  *      keeps the correct previously-owned basis.
  *
  * The installer never touches GitHub or CI; setup is the mechanical placement + shims +
- * prune + manifest only. GitHub/CI wiring lives in `/rea-init --full`
- * inside the AI coding tool, never in this CLI.
+ * prune + manifest only.
  *
  * Node built-ins only, plus the sibling modules listed above.
  *
  * Exported API:
- *   HOST_LAYOUT              - the default target set ({ tools: ['claude',
- *                               'agents'] }). Adding a host tool is a data
- *                               addition to place.js's LAYOUT.targets and
- *                               manifest.VALID_TOOLS.
  *   resolveTools({flag, saved, detected}) - flag > saved > detected >
- *                               default; returns { tools, reason }.
+ *                               default (every target in
+ *                               manifest.VALID_TOOLS); returns { tools, reason }.
+ *                               Adding a host tool is a data addition to
+ *                               place.js's LAYOUT.targets and manifest.VALID_TOOLS.
  *   run(targetRoot, opts)    - opts: { tools, sourceRoot =
  *                               path.resolve(__dirname, '..') }. Runs the
  *                               full setup pipeline against targetRoot,
@@ -53,13 +51,6 @@ const { place } = require('./place.js');
 const { writeShims } = require('./shims.js');
 const { prune } = require('./prune.js');
 const { detectTools } = require('./detect.js');
-
-/**
- * The host-layout descriptor this orchestrator wires: `tools` is the default
- * target set used when neither `--tools` nor a saved manifest choice exists.
- * Per-target paths live in place.js's LAYOUT.targets, never here.
- */
-const HOST_LAYOUT = { tools: [...manifest.VALID_TOOLS] };
 
 /**
  * Resolves which targets this run installs into. Precedence: the `--tools`
@@ -86,7 +77,7 @@ function resolveTools({ flag, saved, detected } = {}) {
       reason: `detected: ${detected.signals.join(', ')}`,
     };
   }
-  return { tools: manifest.validateTools(HOST_LAYOUT.tools), reason: 'default' };
+  return { tools: manifest.validateTools([...manifest.VALID_TOOLS]), reason: 'default' };
 }
 
 /**
@@ -136,6 +127,21 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, de
     detected: needsDetect ? detect(targetRoot) : undefined,
   });
 
+  // Everything above only reads. From here on files are written, so a failure
+  // may leave a partial install; the old manifest stays on disk until step 5,
+  // which is what makes a plain re-run safe.
+  try {
+    return writeInstall(sourceRoot, targetRoot, resolved, previouslyOwned);
+  } catch (err) {
+    err.message =
+      `${err.message} — some files may already have been written; the previous manifest is ` +
+      'unchanged, so re-run setup once the cause is fixed.';
+    throw err;
+  }
+}
+
+/** Steps 2-5 of run(): the writing half of the pipeline. */
+function writeInstall(sourceRoot, targetRoot, resolved, previouslyOwned) {
   // 2. Build a FRESH manifest for this run and place into it.
   const current = manifest.createEmptyManifest();
   current.tools = resolved.tools;
@@ -184,7 +190,6 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, de
 }
 
 module.exports = {
-  HOST_LAYOUT,
   resolveTools,
   run,
 };

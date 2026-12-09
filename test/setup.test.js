@@ -43,9 +43,9 @@ function requireRealSetupModule() {
       const mod = require('../src/setup.js');
       // A fake stub from cli.test.js's withTempSetup() also exports a `run`
       // function, so "require() succeeded" alone is not proof this is the
-      // real orchestrator — HOST_LAYOUT is only ever exported by the real
+      // real orchestrator — resolveTools is only ever exported by the real
       // src/setup.js, never by any of cli.test.js's fake stub bodies.
-      if (mod && typeof mod.run === 'function' && mod.HOST_LAYOUT) {
+      if (mod && typeof mod.run === 'function' && typeof mod.resolveTools === 'function') {
         return mod;
       }
     } catch (e) {
@@ -570,11 +570,38 @@ test('run(): an invalid saved tools choice without --tools throws a clean error 
     fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["bogus"]}');
     assert.throws(
       () => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }),
-      /saved tools choice.*invalid[\s\S]*claude, agents[\s\S]*--tools/
+      (err) =>
+        /saved tools choice.*invalid[\s\S]*claude, agents[\s\S]*--tools/.test(err.message) &&
+        !/already have been written/.test(err.message)
     );
     assert.equal(fs.existsSync(path.join(targetRoot, 'core')), false);
     assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false);
   } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): a failure after files were written says so and leaves the previous manifest in place', () => {
+  const targetRoot = makeTmpRoot();
+  const originalSave = manifest.save;
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] });
+    const manifestPath = path.join(targetRoot, manifest.MANIFEST_REL_PATH);
+    const before = fs.readFileSync(manifestPath, 'utf8');
+
+    manifest.save = () => {
+      throw new Error('simulated ENOSPC');
+    };
+    assert.throws(
+      () => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['agents'] }),
+      (err) =>
+        /simulated ENOSPC/.test(err.message) &&
+        /may already have been written/.test(err.message) &&
+        /re-run setup/.test(err.message)
+    );
+    assert.equal(fs.readFileSync(manifestPath, 'utf8'), before, 'the previous manifest must be untouched');
+  } finally {
+    manifest.save = originalSave;
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
