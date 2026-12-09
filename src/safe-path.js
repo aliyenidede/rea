@@ -89,6 +89,10 @@
  *                                     unconfirmable containment.
  *   isSamePath(a, b)               - path.resolve equality, case-folded
  *                                     only on a case-insensitive FS.
+ *   removeEmptyDirInsideRoot(root, rel)
+ *                                  - contained, non-recursive removal of ONE
+ *                                     empty real directory; returns
+ *                                     'removed' | 'kept' | 'refused'.
  */
 
 const fs = require('node:fs');
@@ -247,6 +251,49 @@ function resolveInsideRoot(root, relPath) {
   return dest;
 }
 
+/**
+ * Removes ONE empty directory `relPath` under `root`, and nothing else.
+ * Non-recursive (`fs.rmdirSync` only — never `rmSync({recursive})`), so a
+ * directory with any content is left alone. Every component from `root` down
+ * to and including the leaf is `lstat`ed and must be a REAL directory: a
+ * symlinked/junctioned parent or leaf is refused, because rmdir through a
+ * link would mutate whatever the link points at.
+ *
+ * @returns {'removed'|'kept'|'refused'} `removed` — the dir was empty and is
+ *   gone; `kept` — it exists but is not empty (or rmdir failed, e.g. ENOTEMPTY
+ *   from a race); `refused` — root-equal, escaping, missing, not a real
+ *   directory, or reached through a link.
+ */
+function removeEmptyDirInsideRoot(root, relPath) {
+  if (!isInsideRoot(root, relPath) || !isRealpathInsideRoot(root, relPath)) {
+    return 'refused';
+  }
+  const resolvedRoot = path.resolve(root);
+  const canonicalRel = toCanonicalRel(resolvedRoot, relPath);
+  let current = resolvedRoot;
+  for (const segment of canonicalRel.split('/')) {
+    current = path.join(current, segment);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      return 'refused';
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      return 'refused';
+    }
+  }
+  try {
+    if (fs.readdirSync(current).length > 0) {
+      return 'kept';
+    }
+    fs.rmdirSync(current);
+    return 'removed';
+  } catch {
+    return 'kept';
+  }
+}
+
 // Memoized across calls — probed at most once per process. `undefined`
 // means "not probed yet"; a real filesystem probe is more trustworthy than a
 // platform assumption alone (e.g. a case-sensitive volume mounted on
@@ -318,4 +365,5 @@ module.exports = {
   isRealpathInsideRoot,
   resolveInsideRoot,
   isSamePath,
+  removeEmptyDirInsideRoot,
 };

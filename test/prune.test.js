@@ -417,19 +417,19 @@ test('isProtected() case-folds the comparison', () => {
 test('FIX4: a delete failure on one candidate does not abort a subsequent good candidate; failures land in `failed`', () => {
   const targetRoot = makeTmpRoot();
   const fsModule = require('node:fs');
-  const originalRmSync = fsModule.rmSync;
+  const originalUnlinkSync = fsModule.unlinkSync;
   try {
     const goodAbs = writeFile(targetRoot, 'good-file.md');
     const badAbs = writeFile(targetRoot, 'bad-file.md');
     const badAbsResolved = path.resolve(badAbs);
 
-    fsModule.rmSync = (targetPath, options) => {
+    fsModule.unlinkSync = (targetPath) => {
       if (path.resolve(targetPath) === badAbsResolved) {
         const err = new Error('EBUSY: resource busy or locked');
         err.code = 'EBUSY';
         throw err;
       }
-      return originalRmSync(targetPath, options);
+      return originalUnlinkSync(targetPath);
     };
 
     const result = prune({
@@ -443,7 +443,7 @@ test('FIX4: a delete failure on one candidate does not abort a subsequent good c
     assert.deepEqual(result.deleted, ['good-file.md']);
     assert.deepEqual(result.failed, ['bad-file.md']);
   } finally {
-    fsModule.rmSync = originalRmSync;
+    fsModule.unlinkSync = originalUnlinkSync;
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
@@ -495,25 +495,18 @@ test('FIX5: a symlink/junction inside root pointing outside root is refused; the
   }
 });
 
-// --- FIX5b (documented, verified-safe divergence from the old strict check) —
-// unlike the old realpath check this module used to inline (which was
-// STRICT: `realTarget.startsWith(realRoot + sep)`, so a candidate resolving
-// to EXACTLY targetRoot was skipped), the shared safe-path.isRealpathInsideRoot
-// treats real === root as CONTAINED (see src/safe-path.js's `real ===
-// resolvedRoot` branch), so a symlink/junction that points at root itself is
-// no longer special-cased out here — it proceeds to rmSync like any other
-// owned-then-unowned candidate. This is safe because rmSync lstats the final
-// path component and unlinks only the link entry for a symlink/junction; it
-// does not recurse through it. This test pins that exact behaviour.
+// --- FIX5b (superseded by plan 0014 U8) — prune only ever deletes regular
+// files (or links that do not resolve to a directory). A symlink/junction to
+// a directory — even one pointing at root itself — is refused, never removed.
 
-test('a symlink/junction inside root pointing at root ITSELF: the owned link is removed, but root and its contents survive (rmSync does not recurse through it)', (t) => {
+test('a symlink/junction inside root pointing at root ITSELF is refused (directory link); root and its contents survive', (t) => {
   const targetRoot = makeTmpRoot('rea-prune-test-selflink-');
   const linkPath = path.join(targetRoot, 'self-link');
   try {
-    const canary = writeFile(targetRoot, 'keep-me.txt', 'canary content — must survive');
+    const canary = writeFile(targetRoot, 'keep-me.txt', 'canary content');
 
     if (!createDirLinkOrSkip(t, targetRoot, linkPath)) {
-      return; // skipped on this host (see handleLinkCreationFailure)
+      return;
     }
 
     const { deleted, failed } = prune({
@@ -522,26 +515,161 @@ test('a symlink/junction inside root pointing at root ITSELF: the owned link is 
       currentOwned: [],
     });
 
-    assert.deepEqual(deleted, ['self-link'], 'the owned-then-unowned self-pointing link must be reported deleted');
+    assert.deepEqual(deleted, []);
     assert.deepEqual(failed, []);
-    assert.equal(fs.existsSync(targetRoot), true, 'targetRoot itself must survive');
-    assert.equal(fs.existsSync(canary), true, 'a real file inside targetRoot must survive');
-    assert.equal(
-      fs.readFileSync(canary, 'utf8'),
-      'canary content — must survive',
-      'the canary file content must be untouched'
-    );
-    assert.equal(
-      fs.existsSync(linkPath),
-      false,
-      'the link entry itself must be gone (rmSync removed the link, not its target)'
-    );
+    assert.equal(fs.readFileSync(canary, 'utf8'), 'canary content');
+    assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true, 'the directory link is left in place');
   } finally {
     try {
       fs.unlinkSync(linkPath);
     } catch {
-      // no-op: link may already have been removed by prune(), or never created
+      // no-op
     }
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// --- U8: regular files only; ancestors of protected paths; skill dirs -------
+
+test('U8: a manifest listing `.rea` and `.claude` deletes nothing and reports them refused', () => {
+  const targetRoot = makeTmpRoot('rea-prune-test-ancestor-');
+  try {
+    const lessons = writeFile(targetRoot, '.rea/lessons.md');
+    const log = writeFile(targetRoot, '.rea/log/2026.md');
+    const settings = writeFile(targetRoot, '.claude/settings.json', '{}');
+    const cmd = writeFile(targetRoot, '.claude/commands/mine.md');
+    writeFile(targetRoot, '.agents/skills/x/SKILL.md');
+
+    const result = prune({
+      targetRoot,
+      previouslyOwned: ['.rea', '.claude', '.agents', '.claude/commands', '.rea/'],
+      currentOwned: [],
+    });
+
+    assert.deepEqual(result.deleted, []);
+    assert.deepEqual(result.failed, []);
+    assert.ok(result.refused.includes('.rea'));
+    assert.ok(result.refused.includes('.claude'));
+    for (const f of [lessons, log, settings, cmd]) {
+      assert.equal(fs.existsSync(f), true, `${f} must survive`);
+    }
+    assert.equal(fs.existsSync(path.join(targetRoot, '.agents/skills/x/SKILL.md')), true);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('U8: a directory candidate is never removed, even an unprotected one with contents', () => {
+  const targetRoot = makeTmpRoot('rea-prune-test-dircand-');
+  try {
+    const inner = writeFile(targetRoot, 'somedir/inner.txt');
+    const result = prune({ targetRoot, previouslyOwned: ['somedir'], currentOwned: [] });
+    assert.deepEqual(result.deleted, []);
+    assert.deepEqual(result.refused, ['somedir']);
+    assert.equal(fs.existsSync(inner), true);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('U8: deselecting a skills target removes emptied skill dirs bottom-up and the empty skills/ dir, never .claude/ or .agents/', () => {
+  const targetRoot = makeTmpRoot('rea-prune-test-skilldirs-');
+  try {
+    const owned = [
+      '.claude/skills/rea-plan/SKILL.md',
+      '.claude/skills/rea-plan/references/a.md',
+      '.agents/skills/rea-plan/SKILL.md',
+    ];
+    for (const rel of owned) writeFile(targetRoot, rel);
+
+    const result = prune({ targetRoot, previouslyOwned: owned, currentOwned: [] });
+
+    assert.equal(result.deleted.length, 3);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude/skills')), false);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.agents/skills')), false);
+    assert.equal(fs.statSync(path.join(targetRoot, '.claude')).isDirectory(), true, '.claude root is never removed');
+    assert.equal(fs.statSync(path.join(targetRoot, '.agents')).isDirectory(), true, '.agents root is never removed');
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('U8: a user file inside a skill directory keeps that directory (and skills/) alive', () => {
+  const targetRoot = makeTmpRoot('rea-prune-test-userfile-');
+  try {
+    writeFile(targetRoot, '.claude/skills/rea-plan/SKILL.md');
+    writeFile(targetRoot, '.claude/skills/rea-plan/references/a.md');
+    const mine = writeFile(targetRoot, '.claude/skills/rea-plan/references/my-notes.md', 'user');
+    writeFile(targetRoot, '.claude/skills/other/SKILL.md');
+
+    prune({
+      targetRoot,
+      previouslyOwned: ['.claude/skills/rea-plan/SKILL.md', '.claude/skills/rea-plan/references/a.md'],
+      currentOwned: ['.claude/skills/other/SKILL.md'],
+    });
+
+    assert.equal(fs.readFileSync(mine, 'utf8'), 'user');
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude/skills/rea-plan/SKILL.md')), false);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude/skills/other/SKILL.md')), true);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('U8: a symlinked skills/ dir is refused — owned files inside go, but no directory is removed through the link', (t) => {
+  const targetRoot = makeTmpRoot('rea-prune-test-skilllink-');
+  try {
+    writeFile(targetRoot, 'real-skills/rea-plan/SKILL.md');
+    fs.mkdirSync(path.join(targetRoot, '.claude'), { recursive: true });
+    if (!createDirLinkOrSkip(t, path.join(targetRoot, 'real-skills'), path.join(targetRoot, '.claude/skills'))) {
+      return;
+    }
+
+    prune({
+      targetRoot,
+      previouslyOwned: ['.claude/skills/rea-plan/SKILL.md'],
+      currentOwned: [],
+    });
+
+    assert.equal(fs.lstatSync(path.join(targetRoot, '.claude/skills')).isSymbolicLink(), true, 'link survives');
+    assert.equal(
+      fs.statSync(path.join(targetRoot, 'real-skills/rea-plan')).isDirectory(),
+      true,
+      'the emptied directory behind the symlinked parent is not removed'
+    );
+  } finally {
+    try {
+      fs.unlinkSync(path.join(targetRoot, '.claude/skills'));
+    } catch {
+      // no-op
+    }
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('U8: 0.1.x upgrade — owned old commands/agents are pruned, an unowned user command survives, nothing else is touched', () => {
+  const targetRoot = makeTmpRoot('rea-prune-test-upgrade-');
+  try {
+    writeFile(targetRoot, '.claude/commands/rea-plan.md');
+    writeFile(targetRoot, '.claude/agents/implementer.md');
+    const mine = writeFile(targetRoot, '.claude/commands/mine.md', 'user');
+    const settings = writeFile(targetRoot, '.claude/settings.json', '{}');
+    const lessons = writeFile(targetRoot, '.rea/lessons.md', 'keep');
+    const skill = writeFile(targetRoot, '.claude/skills/rea-plan/SKILL.md');
+
+    const result = prune({
+      targetRoot,
+      previouslyOwned: ['.claude/commands/rea-plan.md', '.claude/agents/implementer.md'],
+      currentOwned: ['.claude/skills/rea-plan/SKILL.md'],
+    });
+
+    assert.deepEqual(result.deleted.sort(), ['.claude/agents/implementer.md', '.claude/commands/rea-plan.md']);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude/commands/rea-plan.md')), false);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude/agents/implementer.md')), false);
+    for (const f of [mine, settings, lessons, skill]) assert.equal(fs.existsSync(f), true);
+    // leftover empty .claude/agents/ is accepted (manual upgrade); commands/ is kept by mine.md
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude/commands')), true);
+  } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });

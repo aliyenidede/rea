@@ -12,6 +12,7 @@ const {
   isRealpathInsideRoot,
   resolveInsideRoot,
   isSamePath,
+  removeEmptyDirInsideRoot,
 } = require('../src/safe-path.js');
 const { createFileSymlinkOrSkip, createDirLinkOrSkip } = require('./helpers/symlink-fixtures');
 
@@ -470,3 +471,52 @@ test(
     }
   }
 );
+
+// --- removeEmptyDirInsideRoot (U8) ------------------------------------------
+
+test('removeEmptyDirInsideRoot(): removes an empty real dir, keeps a non-empty one', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-safe-path-rmdir-'));
+  try {
+    fs.mkdirSync(path.join(root, 'a', 'empty'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'a', 'full'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'a', 'full', 'user.md'), 'mine');
+
+    assert.equal(removeEmptyDirInsideRoot(root, 'a/empty'), 'removed');
+    assert.equal(fs.existsSync(path.join(root, 'a', 'empty')), false);
+    assert.equal(removeEmptyDirInsideRoot(root, 'a/full'), 'kept');
+    assert.equal(fs.existsSync(path.join(root, 'a', 'full', 'user.md')), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('removeEmptyDirInsideRoot(): refuses root, escapes, files, and missing paths', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-safe-path-rmdir-'));
+  try {
+    fs.writeFileSync(path.join(root, 'file.txt'), 'x');
+    assert.equal(removeEmptyDirInsideRoot(root, '.'), 'refused');
+    assert.equal(removeEmptyDirInsideRoot(root, '../outside'), 'refused');
+    assert.equal(removeEmptyDirInsideRoot(root, 'file.txt'), 'refused');
+    assert.equal(removeEmptyDirInsideRoot(root, 'missing'), 'refused');
+    assert.equal(fs.existsSync(path.join(root, 'file.txt')), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('removeEmptyDirInsideRoot(): refuses a symlinked leaf and a symlinked parent, target survives', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-safe-path-rmdir-'));
+  try {
+    fs.mkdirSync(path.join(root, 'real', 'child'), { recursive: true });
+    if (!createDirLinkOrSkip(t, path.join(root, 'real'), path.join(root, 'link'))) return;
+
+    // symlinked parent: link/child is a real dir reached through a link
+    assert.equal(removeEmptyDirInsideRoot(root, 'link/child'), 'refused');
+    assert.equal(fs.existsSync(path.join(root, 'real', 'child')), true);
+    // symlinked leaf
+    assert.equal(removeEmptyDirInsideRoot(root, 'link'), 'refused');
+    assert.equal(fs.existsSync(path.join(root, 'real')), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
