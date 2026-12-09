@@ -5,8 +5,7 @@
  *
  * Deletes files readev-tools previously placed but no longer owns. The prune
  * basis is a caller-supplied diff of two owned-path snapshots (never a fresh
- * disk scan) — see prune()'s parameters below — plus, on the one-time
- * legacy-host bridge, the hard-coded retired-file list (src/retired-list.js).
+ * disk scan) — see prune()'s parameters below.
  *
  * Every candidate is first reduced to ONE canonical relative form
  * (toCanonicalRel — forward-slash, `..`-collapsed, absolute-resolved) and
@@ -15,7 +14,7 @@
  * non-canonical spelling (`x/../CLAUDE.md`, a redundant `./`, an absolute
  * path resolving inside root) from bypassing a guard that a plain-looking
  * candidate would have hit. Guards, in order, BEFORE any unlink, regardless
- * of what the manifest/retired-list says:
+ * of what the manifest says:
  *   - a whole-project guard that refuses a candidate whose canonical form is
  *     `''`/`.` (i.e. targetRoot itself)
  *   - a deny-list (isProtected, case-folded) that blocks the new-schema
@@ -24,6 +23,8 @@
  *   - a containment check (isInsideRoot) that refuses any path resolving
  *     outside — or equal to — the target project root (../escape, an
  *     absolute path)
+ *   - an allowlist (OWNED_PREFIXES + OWNED_EXACT_FILES, derived from place.LAYOUT + the 0.1.x
+ *     legacy dirs) that refuses anything the installer could never have placed
  *   - a real-path containment check that refuses a symlink/junction under
  *     targetRoot which resolves outside it (CWE-59)
  *
@@ -60,27 +61,38 @@
  *                                   `..`-collapsed) relative form a candidate
  *                                   is checked and deleted under.
  *                                   Re-exported from src/safe-path.js.
- *   prune({ targetRoot, previouslyOwned, currentOwned, isBridge })
- *                                 - deletes owned-and-removed files (+ the
- *                                   retired list on the bridge); returns
- *                                   { deleted, failed } — both arrays of
+ *   prune({ targetRoot, previouslyOwned, currentOwned })
+ *                                 - deletes owned-and-removed files; returns
+ *                                   { deleted, failed, refused } — arrays of
  *                                   forward-slash paths relative to
  *                                   targetRoot. A candidate that fails to
  *                                   delete (e.g. EBUSY/EPERM) lands in
  *                                   `failed`, not thrown — it never aborts
- *                                   the rest of the prune.
+ *                                   the rest of the prune. `refused`
+ *                                   lists candidates skipped by a guard
+ *                                   (protected path, ancestor of one, a
+ *                                   directory or directory link).
+ *
+ * Only REGULAR FILES (or links that do not resolve to a directory) are ever
+ * deleted — via lstat + `fs.unlinkSync`; there is no recursive removal on
+ * this path. A candidate that is a protected path OR an ancestor of one
+ * (`.rea`, `.claude`, ...) is refused, as is any directory. After deleting,
+ * skill directories under `.claude/skills/` / `.agents/skills/` left empty are
+ * removed bottom-up via safe-path's non-recursive, link-refusing
+ * `removeEmptyDirInsideRoot`, up to and including `skills/` but never the
+ * `.claude/` / `.agents/` roots.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 const manifest = require('./manifest');
-const { RETIRED_FILES } = require('./retired-list');
 const safePath = require('./safe-path');
+const { LAYOUT } = require('./place');
 
 /**
  * Directory prefixes that are never eligible for deletion, no matter what
- * the manifest or retired list says. Every entry ends with a trailing slash
+ * the manifest says. Every entry ends with a trailing slash
  * so prefix-matching cannot false-positive on a sibling like
  * `.rea/plans-backup.md` matching `.rea/plans/`.
  */
@@ -89,7 +101,7 @@ const DENY_PREFIXES = [
   '.rea/decisions/',
   '.rea/sessions/',
   '.rea/plans/',
-  '.rea/log/', // legacy (pre-typed-memory) log dir, for a mid-migration host
+  '.rea/log/', // legacy (pre-typed-memory) log dir — user data
 ];
 
 /** Exact files that are never eligible for deletion. */
@@ -97,12 +109,11 @@ const DENY_FILES = [
   '.rea/lessons.md', // legacy (pre-typed-memory) lessons file
   'CLAUDE.md',
   '.claude/settings.json',
-  '.gemini/settings.json', // shims module only ever merges into this file
 ];
 
 /**
  * Returns true if `relPath` is under a denied directory prefix or equals a
- * denied file. Independent of the manifest/retired-list — this guard is
+ * denied file. Independent of the manifest — this guard is
  * checked before every unlink regardless of why the path was a candidate.
  *
  * The comparison is case-folded (both sides lowercased) so a
@@ -121,6 +132,101 @@ function isProtected(relPath) {
 }
 
 /**
+ * True if `relPath` is a protected path OR a strict ancestor of one (e.g.
+ * `.rea`, `.rea/log`, `.claude`) — deleting an ancestor would take protected
+ * content with it.
+ */
+function isProtectedOrAncestor(relPath) {
+  if (isProtected(relPath)) {
+    return true;
+  }
+  const normalized = manifest.normalizeRelPath(relPath).replace(/\/+$/, '').toLowerCase();
+  const prefix = `${normalized}/`;
+  return (
+    DENY_PREFIXES.some((p) => p.toLowerCase().startsWith(prefix)) ||
+    DENY_FILES.some((f) => f.toLowerCase().startsWith(prefix))
+  );
+}
+
+/**
+ * Legacy 0.1.x placement dirs: the installer owned these before the skills
+ * layout, so an upgrade must still prune what it placed there.
+ */
+const LEGACY_OWNED_PREFIXES = ['.claude/commands/', '.claude/agents/'];
+
+const PACKAGE_ROOT = path.join(__dirname, '..');
+
+/**
+ * Directory prefixes the installer can ever own, derived from place.LAYOUT:
+ * every recursive dest (each target's skills dir, which is tool-owned) plus
+ * the legacy 0.1.x dirs. The `.rea/` scaffold READMEs live under the
+ * deny-listed typed memory dirs and are never prunable, so `.rea/` needs no
+ * entry here.
+ */
+const OWNED_PREFIXES = [
+  ...LAYOUT.shared.dirs.filter((spec) => spec.recursive).map((spec) => `${spec.destDir}/`),
+  ...Object.values(LAYOUT.targets).map((spec) => `${spec.destDir}/`),
+  ...LEGACY_OWNED_PREFIXES,
+];
+
+/**
+ * Exact files the installer can own in a flat shared dest such as `core/`.
+ * A host may keep its own unrelated files in a dir of that name, so only the
+ * file names this package ships there are ownable, never the whole dir.
+ */
+const OWNED_EXACT_FILES = new Set(
+  LAYOUT.shared.dirs
+    .filter((spec) => !spec.recursive)
+    .flatMap((spec) => {
+      const exclude = new Set(spec.exclude || []);
+      return fs
+        .readdirSync(path.join(PACKAGE_ROOT, spec.srcDir), { withFileTypes: true })
+        .filter((entry) => entry.isFile() && !exclude.has(entry.name))
+        .map((entry) => `${spec.destDir}/${entry.name}`);
+    })
+);
+
+/**
+ * True if `canonicalRel` is a file the installer can own. A manifest naming
+ * anything else is hostile or corrupt: refused.
+ */
+function isInstallerOwnable(canonicalRel) {
+  return (
+    OWNED_EXACT_FILES.has(canonicalRel) ||
+    OWNED_PREFIXES.some((prefix) => `${canonicalRel}/`.startsWith(prefix))
+  );
+}
+
+function linkResolvesToDirectory(absPath) {
+  try {
+    return fs.statSync(absPath).isDirectory();
+  } catch {
+    return false; // dangling link: it is only a link entry, safe to unlink
+  }
+}
+
+const SKILLS_ROOTS = ['.claude/skills', '.agents/skills'];
+
+/**
+ * After `deletedRel` was removed, removes each now-empty parent directory
+ * bottom-up, stopping at the first non-empty/refused level, and never going
+ * above a `skills/` root.
+ */
+function pruneEmptySkillDirs(targetRoot, deletedRel) {
+  const skillsRoot = SKILLS_ROOTS.find((root) => deletedRel.startsWith(`${root}/`));
+  if (!skillsRoot) {
+    return;
+  }
+  let dir = path.posix.dirname(deletedRel);
+  while (dir === skillsRoot || dir.startsWith(`${skillsRoot}/`)) {
+    if (safePath.removeEmptyDirInsideRoot(targetRoot, dir) !== 'removed') {
+      return;
+    }
+    dir = path.posix.dirname(dir);
+  }
+}
+
+/**
  * Deletes files readev-tools previously owned but no longer owns.
  *
  * @param {object} args
@@ -130,15 +236,12 @@ function isProtected(relPath) {
  *   placement — never a fresh disk/manifest read.
  * @param {string[]} [args.currentOwned] - the current template/owned set
  *   (forward-slash relative paths) after this run's placement.
- * @param {boolean} [args.isBridge] - true on the one-time legacy-host bridge
- *   (legacy command files present, no manifest yet); also deletes the
- *   hard-coded retired list.
- * @returns {{deleted: string[], failed: string[]}} `deleted` — the
+ * @returns {{deleted: string[], failed: string[], refused: string[]}} `deleted` — the
  *   forward-slash relative paths actually deleted. `failed` — candidates
  *   that were eligible (passed every guard, existed on disk) but whose
  *   delete threw (e.g. a locked file); these are skipped, not thrown.
  */
-function prune({ targetRoot, previouslyOwned = [], currentOwned = [], isBridge = false }) {
+function prune({ targetRoot, previouslyOwned = [], currentOwned = [] }) {
   const currentSet = new Set(currentOwned.map((relPath) => manifest.normalizeRelPath(relPath)));
 
   const candidates = new Set();
@@ -148,14 +251,10 @@ function prune({ targetRoot, previouslyOwned = [], currentOwned = [], isBridge =
       candidates.add(normalized);
     }
   }
-  if (isBridge) {
-    for (const relPath of RETIRED_FILES) {
-      candidates.add(manifest.normalizeRelPath(relPath));
-    }
-  }
 
   const deleted = [];
   const failed = [];
+  const refused = [];
   for (const relPath of candidates) {
     // Canonicalize ONCE. Every guard below, and the eventual delete target,
     // run against this SAME resolved form — never the raw candidate string —
@@ -167,50 +266,57 @@ function prune({ targetRoot, previouslyOwned = [], currentOwned = [], isBridge =
     if (canonicalRel === '' || canonicalRel === '.') {
       continue; // root-equal candidate: never eligible (whole-project guard)
     }
-    if (isProtected(canonicalRel)) {
-      continue; // deny-list guard: refuse, do not unlink
+    if (isProtectedOrAncestor(canonicalRel)) {
+      refused.push(canonicalRel); // deny-list guard (incl. ancestors): refuse
+      continue;
     }
     if (!safePath.isInsideRoot(targetRoot, canonicalRel)) {
       continue; // containment guard: refuse, do not unlink
     }
 
+    if (!isInstallerOwnable(canonicalRel)) {
+      refused.push(canonicalRel); // allowlist guard: never a path the installer could own
+      continue;
+    }
+
     const absPath = path.resolve(targetRoot, canonicalRel);
-    if (!fs.existsSync(absPath)) {
-      continue; // nothing on disk to delete
+    let stat;
+    try {
+      stat = fs.lstatSync(absPath);
+    } catch {
+      continue; // nothing on disk to delete (lstat: a dangling link still counts)
     }
 
     // Lexical containment above only guards the *named* path; a symlink or
-    // junction living under targetRoot can point outside it, so the OS
-    // would delete outside root even though the candidate lexically passed.
-    // Re-check containment via realpath before the unlink — NON-THROWING:
-    // a single bad candidate must be SKIPPED, never abort the rest of the
-    // prune, so this calls safePath.isRealpathInsideRoot (never the
-    // throwing safePath.resolveInsideRoot).
+    // junction living under targetRoot can point outside it. Re-check via
+    // realpath before the unlink — NON-THROWING: a bad candidate is skipped,
+    // never aborts the prune (never the throwing safePath.resolveInsideRoot).
     if (!safePath.isRealpathInsideRoot(targetRoot, canonicalRel)) {
-      // Skip ONLY a genuine escape: the realpath resolves OUTSIDE root (a
-      // symlink/junction escape, CWE-59) or containment could not be
-      // confirmed at all. A symlink/junction that resolves to root itself,
-      // or to some path INSIDE root, IS contained — isRealpathInsideRoot
-      // returns true for that case, so it is NOT skipped here and falls
-      // through to the rmSync below. That is safe: rmSync lstats the final
-      // path component and, for a symlink/junction, unlinks the link entry
-      // itself rather than recursing through it — so a link that merely
-      // "points at" root never causes root's own contents to be touched,
-      // even though the link entry is deleted.
+      continue;
+    }
+
+    // Regular files only. A real directory, or a link that resolves to a
+    // directory (symlink/junction), is refused: unlinking a directory link
+    // is not what a file manifest entry means, and a directory entry would
+    // otherwise take its contents with it.
+    if (stat.isDirectory() || (stat.isSymbolicLink() && linkResolvesToDirectory(absPath))) {
+      refused.push(canonicalRel);
       continue;
     }
 
     try {
-      fs.rmSync(absPath, { recursive: true, force: true });
+      fs.unlinkSync(absPath);
       deleted.push(canonicalRel);
     } catch {
       // e.g. EBUSY/EPERM on a locked file (realistic on Windows): skip this
       // one candidate, never abort the rest of the prune.
       failed.push(canonicalRel);
+      continue;
     }
+    pruneEmptySkillDirs(targetRoot, canonicalRel);
   }
 
-  return { deleted, failed };
+  return { deleted, failed, refused };
 }
 
 module.exports = {
@@ -218,8 +324,8 @@ module.exports = {
   DENY_FILES,
   isProtected,
   // Re-exported from src/safe-path.js (byte-identical to this module's
-  // former originals) so the public API is unchanged — src/rea-archive.js
-  // and test/prune.test.js both call these directly off this module.
+  // former originals) so the public API is unchanged — test/prune.test.js
+  // calls these directly off this module.
   isInsideRoot: safePath.isInsideRoot,
   toCanonicalRel: safePath.toCanonicalRel,
   prune,

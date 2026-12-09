@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const manifest = require('../src/manifest.js');
-const { createDirLinkOrSkip } = require('./helpers/symlink-fixtures');
+const { createDirLinkOrSkip, createFileSymlinkOrSkip } = require('./helpers/symlink-fixtures');
 
 /** Creates a unique tmp dir under the OS temp dir; returns its absolute path. */
 function makeTmpRoot() {
@@ -241,3 +241,106 @@ test(
     }
   }
 );
+
+test(
+  'SECURITY: save() refuses cleanly when a symlink is planted at the temp path; the outside file is untouched and no manifest is written',
+  (t) => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-manifest-test-tmplink-'));
+    const root = path.join(parent, 'root');
+    const outsideFile = path.join(parent, 'outside-target.txt');
+    fs.mkdirSync(path.join(root, '.rea'), { recursive: true });
+    fs.writeFileSync(outsideFile, 'ORIGINAL', 'utf8');
+
+    try {
+      const tmpLink = path.join(root, '.rea', `.rea-manifest.json.${process.pid}.tmp`);
+      if (!createFileSymlinkOrSkip(t, outsideFile, tmpLink)) {
+        return;
+      }
+
+      const m = manifest.load(root);
+      manifest.recordOwned(m, 'core/principles.md');
+      assert.throws(() => manifest.save(root, m), /Refusing to resolve/);
+
+      assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'ORIGINAL', 'outside file must be untouched');
+      assert.equal(
+        fs.existsSync(path.join(root, manifest.MANIFEST_REL_PATH)),
+        false,
+        'no manifest (and so no manifest-turned-symlink) may be created'
+      );
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
+  }
+);
+
+test('validateTools() accepts the allowlist, returns canonical order, and rejects everything else naming valid values', () => {
+  assert.deepEqual(manifest.validateTools(['agents', 'claude', 'agents']), ['claude', 'agents']);
+  assert.deepEqual(manifest.validateTools(['agents']), ['agents']);
+  for (const bad of [[], 'claude', undefined, null, ['cursor'], ['constructor'], ['__proto__'], [''], [1], ['claude', 'hasOwnProperty']]) {
+    assert.throws(() => manifest.validateTools(bad), /claude, agents/, JSON.stringify(bad));
+  }
+});
+
+test('tools round-trips through save/load, and an absent field stays undefined', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    const m = manifest.createEmptyManifest();
+    manifest.save(targetRoot, m);
+    assert.equal(manifest.load(targetRoot).tools, undefined);
+    m.tools = ['agents'];
+    manifest.save(targetRoot, m);
+    assert.deepEqual(manifest.load(targetRoot).tools, ['agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('load() throws naming the valid values when the saved tools field is not on the allowlist', () => {
+  for (const bad of ['["constructor"]', '"claude"', '[]', '["cursor"]']) {
+    const targetRoot = makeTmpRoot();
+    try {
+      fs.mkdirSync(path.join(targetRoot, '.rea'));
+      fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), `{"tools": ${bad}}`);
+      assert.throws(() => manifest.load(targetRoot), /claude, agents/, bad);
+    } finally {
+      fs.rmSync(targetRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+// --- manifest shape validation (plan 0014 U8) -------------------------------
+
+function writeRawManifest(root, raw) {
+  fs.mkdirSync(path.join(root, '.rea'), { recursive: true });
+  fs.writeFileSync(path.join(root, manifest.MANIFEST_REL_PATH), raw);
+}
+
+test('load(): a literal null or array manifest throws a clean error', () => {
+  for (const raw of ['null', '[]', '[1]', '"str"', '3']) {
+    const root = makeTmpRoot();
+    try {
+      writeRawManifest(root, raw);
+      assert.throws(() => manifest.load(root), /not a JSON object/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('load(): non-string ownedFiles entries are dropped; shimRegions stays an array for verify to judge', () => {
+  const root = makeTmpRoot();
+  try {
+    writeRawManifest(
+      root,
+      JSON.stringify({
+        ownedFiles: [null, 1, {}, 'core/a.md', ['x']],
+        shimRegions: [null, 'x', { file: 'AGENTS.md' }, { file: 'AGENTS.md', marker: 'readev-tools' }, { file: 3, marker: 'm' }],
+      })
+    );
+    const loaded = manifest.load(root);
+    assert.deepEqual(loaded.ownedFiles, ['core/a.md']);
+    assert.ok(Array.isArray(loaded.shimRegions));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

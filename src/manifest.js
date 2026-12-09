@@ -20,6 +20,11 @@
  *   MANIFEST_REL_PATH                          - fixed manifest path, relative to targetRoot
  *                                                 ('.rea/.rea-manifest.json')
  *   MANIFEST_VERSION                            - current manifest schema version (integer)
+ *   VALID_TOOLS                                 - the allowlist of install targets ['claude', 'agents']
+ *   validateTools(value)                        - returns the canonical (allowlist-ordered, de-duped)
+ *                                                 array for a non-empty array of allowlisted strings;
+ *                                                 throws an Error naming the valid values otherwise.
+ *                                                 The one validator for flag, manifest and verify.
  *   normalizeRelPath(inputPath, [targetRoot])   - returns a forward-slash relative path. If
  *                                                 targetRoot is given and inputPath is absolute,
  *                                                 inputPath is relativized against targetRoot
@@ -30,7 +35,11 @@
  *   load(targetRoot)                            - reads + parses the manifest; missing file
  *                                                 returns createEmptyManifest(). A partial/old
  *                                                 schema manifest is backfilled to a well-formed
- *                                                 shape; invalid JSON throws a contextual error.
+ *                                                 shape; invalid JSON throws a contextual error. A
+ *                                                 saved `tools` field is validated via validateTools
+ *                                                 (an unknown value throws); absent stays undefined.
+ *                                                 load(targetRoot, {lenientTools: true}) instead drops an invalid
+ *                                                 `tools` and sets `invalidToolsError` (setup uses it so --tools can repair).
  *   recordOwned(manifest, relPath)              - adds a normalized path to
  *                                                 manifest.ownedFiles (de-duped). Mutates and
  *                                                 returns the manifest. Throws if relPath is
@@ -44,9 +53,11 @@
  *   save(targetRoot, manifest)                  - atomic write (temp file + rename) of
  *                                                 pretty-printed JSON to MANIFEST_REL_PATH under
  *                                                 targetRoot. Creates parent dirs as needed. Refuses
- *                                                 (throws) if `.rea` is an escaping symlink/junction —
- *                                                 guarded via src/safe-path.js's resolveInsideRoot
- *                                                 before the mkdir/write.
+ *                                                 (throws) if `.rea` or the per-process temp path is
+ *                                                 an escaping symlink/junction — both guarded via
+ *                                                 src/safe-path.js's resolveInsideRoot before the
+ *                                                 mkdir/write. A failed write/rename removes its
+ *                                                 temp file.
  */
 
 const fs = require('node:fs');
@@ -56,6 +67,28 @@ const safePath = require('./safe-path');
 
 const MANIFEST_REL_PATH = '.rea/.rea-manifest.json';
 const MANIFEST_VERSION = 1;
+
+/** The install targets setup may place skills into; the single allowlist. */
+const VALID_TOOLS = Object.freeze(['claude', 'agents']);
+
+/**
+ * Validates a tools choice (from `--tools` or a loaded manifest) against
+ * VALID_TOOLS. Membership is an array-includes on plain strings, so inherited
+ * keys such as `constructor` or `__proto__` can never pass. Returns the
+ * canonical array (allowlist order, de-duped); throws naming the valid values.
+ */
+function validateTools(value) {
+  const valid = `Valid values: ${VALID_TOOLS.join(', ')}.`;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`Invalid tools choice: expected a non-empty list. ${valid}`);
+  }
+  for (const item of value) {
+    if (typeof item !== 'string' || !VALID_TOOLS.includes(item)) {
+      throw new Error(`Invalid tools value ${JSON.stringify(item)}. ${valid}`);
+    }
+  }
+  return VALID_TOOLS.filter((tool) => value.includes(tool));
+}
 
 /**
  * Returns a forward-slash relative path.
@@ -97,7 +130,7 @@ function isAbsoluteAnyPlatform(p) {
  * contextual error naming the manifest path rather than silently discarding
  * the corrupt record.
  */
-function load(targetRoot) {
+function load(targetRoot, { lenientTools = false } = {}) {
   const manifestPath = manifestPathFor(targetRoot);
   if (!fs.existsSync(manifestPath)) {
     return createEmptyManifest();
@@ -109,14 +142,35 @@ function load(targetRoot) {
   } catch (err) {
     throw new Error(`Manifest at ${manifestPath} is not valid JSON: ${err.message}`);
   }
-  if (!Array.isArray(parsed.ownedFiles)) {
-    parsed.ownedFiles = [];
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Manifest at ${manifestPath} is not a JSON object`);
   }
+  // Drop ill-typed entries up front: a hostile or corrupt manifest must never
+  // reach prune (after files were already written) as a TypeError.
+  parsed.ownedFiles = Array.isArray(parsed.ownedFiles)
+    ? parsed.ownedFiles.filter((entry) => typeof entry === 'string')
+    : [];
+  // shimRegions entries are NOT filtered: no write path reads the loaded
+  // value (setup records into a fresh manifest) and verify reports a malformed
+  // entry as its own failing check, which silent dropping would hide.
   if (!Array.isArray(parsed.shimRegions)) {
     parsed.shimRegions = [];
   }
   if (parsed.version === undefined) {
     parsed.version = MANIFEST_VERSION;
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed, 'tools')) {
+    try {
+      parsed.tools = validateTools(parsed.tools);
+    } catch (err) {
+      const message = `Manifest at ${manifestPath} has an invalid "tools" field: ${err.message}`;
+      if (!lenientTools) {
+        throw new Error(message);
+      }
+      // Lenient (setup): drop the bad value and report it, so `--tools` can repair it.
+      delete parsed.tools;
+      parsed.invalidToolsError = message;
+    }
   }
   return parsed;
 }
@@ -183,16 +237,31 @@ function listOwned(manifestObj) {
  */
 function save(targetRoot, manifestObj) {
   const manifestPath = safePath.resolveInsideRoot(targetRoot, MANIFEST_REL_PATH);
-  const tmpPath = `${manifestPath}.tmp`;
+  // The temp file is contained like the manifest itself: a hostile repo can
+  // commit a symlink at the temp path, and a plain write would follow it and
+  // the rename would then turn the manifest into that symlink.
+  const tmpPath = safePath.resolveInsideRoot(targetRoot, `${MANIFEST_REL_PATH}.${process.pid}.tmp`);
 
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(tmpPath, `${JSON.stringify(manifestObj, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, manifestPath);
+  // rmSync unlinks a symlink itself (never its target); 'wx' then fails if an
+  // entry reappears rather than following it.
+  fs.rmSync(tmpPath, { force: true });
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(manifestObj, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(tmpPath, manifestPath);
+  } catch (err) {
+    // The pid-specific name is never reused, so a failed run must not leave
+    // its temp file behind.
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
+  }
 }
 
 module.exports = {
   MANIFEST_REL_PATH,
   MANIFEST_VERSION,
+  VALID_TOOLS,
+  validateTools,
   normalizeRelPath,
   createEmptyManifest,
   load,

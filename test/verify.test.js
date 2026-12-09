@@ -99,16 +99,17 @@ function makeTmpRoot() {
 }
 
 /**
- * Places the full real template set (commands, agents, core trio, the `.rea/`
- * scaffold, and the AGENTS.md/CLAUDE.md/.gemini shims) into a fresh temp
+ * Places the full real template set (skills, core trio, the `.rea/`
+ * scaffold, and the AGENTS.md/CLAUDE.md shims) into a fresh temp
  * host, then persists the manifest to disk — a genuine healthy install, per
  * the module docstring above. Returns the temp host's absolute path.
  */
-function buildHealthyFixture() {
+function buildHealthyFixture(tools = manifest.VALID_TOOLS) {
   const targetRoot = makeTmpRoot();
   const m = manifest.createEmptyManifest();
   place(REPO_ROOT, targetRoot, m);
   writeShims(REPO_ROOT, targetRoot, m);
+  m.tools = [...tools];
   manifest.save(targetRoot, m);
   return targetRoot;
 }
@@ -179,7 +180,7 @@ test('verify(): healthy install -> ok:true, manifest/owned/core+scaffold/shims c
 test('verify(): a deleted owned file -> owned files present check fails, ok:false', () => {
   const targetRoot = buildHealthyFixture();
   try {
-    const ownedFile = path.join(targetRoot, '.claude', 'commands', 'rea-init.md');
+    const ownedFile = path.join(targetRoot, '.claude', 'skills', 'rea-init', 'SKILL.md');
     assert.ok(fs.existsSync(ownedFile), 'sanity: fixture has this owned file before deletion');
     fs.unlinkSync(ownedFile);
 
@@ -188,7 +189,7 @@ test('verify(): a deleted owned file -> owned files present check fails, ok:fals
     assert.equal(result.ok, false);
     const check = findCheck(result, 'owned files present');
     assert.equal(check.status, 'fail');
-    assert.match(check.detail, /\.claude\/commands\/rea-init\.md/);
+    assert.match(check.detail, /\.claude\/skills\/rea-init\/SKILL\.md/);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
@@ -222,28 +223,19 @@ test('verify(): CLAUDE.md with its markers stripped -> shims intact check fails'
 });
 
 // ---------------------------------------------------------------------------
-// Case (d): .gemini/settings.json missing AGENTS.md from context.fileName ->
-// fail.
+// Case (d): a healthy host records exactly the two markdown shim regions and
+// verify reports both intact (no JSON-shim region exists any more).
 // ---------------------------------------------------------------------------
 
-test('verify(): .gemini/settings.json missing AGENTS.md from context.fileName -> shims intact check fails', () => {
+test('verify(): a healthy host records exactly the AGENTS.md and CLAUDE.md shim regions, both intact', () => {
   const targetRoot = buildHealthyFixture();
   try {
-    const settingsPath = path.join(targetRoot, '.gemini', 'settings.json');
-    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    assert.ok(
-      settings.context.fileName.includes('AGENTS.md'),
-      'sanity: the fixture actually had AGENTS.md in context.fileName before rewriting'
-    );
-    settings.context.fileName = ['GEMINI.md'];
-    fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+    const regions = manifest.load(targetRoot).shimRegions.map((r) => r.file).sort();
+    assert.deepEqual(regions, ['AGENTS.md', 'CLAUDE.md']);
 
-    const result = verify(targetRoot);
-
-    assert.equal(result.ok, false);
-    const check = findCheck(result, 'shims intact');
-    assert.equal(check.status, 'fail');
-    assert.match(check.detail, /\.gemini\/settings\.json/);
+    const check = findCheck(verify(targetRoot), 'shims intact');
+    assert.equal(check.status, 'pass');
+    assert.match(check.detail, /2 shim region\(s\) intact/);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
@@ -330,9 +322,9 @@ test('verify(): CLAUDE.md with its markers reversed (end before start) -> shims 
     // line between them — untouched. Net effect: MARKER_END now appears at
     // an earlier index in the file than MARKER_START.
     const reversed = original
-      .replace(MARKER_START, ' START ')
+      .replace(MARKER_START, '\u0000START\u0000')
       .replace(MARKER_END, MARKER_START)
-      .replace(' START ', MARKER_END);
+      .replace('\u0000START\u0000', MARKER_END);
     assert.ok(reversed.indexOf(MARKER_END) < reversed.indexOf(MARKER_START), 'sanity: markers are now reversed');
     fs.writeFileSync(claudeMdPath, reversed, 'utf8');
 
@@ -552,6 +544,154 @@ test('verify(): writes nothing -- a healthy fixture tree is byte-identical after
         0,
         `${relPath} must be byte-identical after verify()`
       );
+    }
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// A manifest written by an older installer may still record a retired shim
+// region (a non-`readev-tools` marker). verify must ignore it, not fail a
+// healthy install.
+// ---------------------------------------------------------------------------
+
+test('verify(): a retired shim region (non-readev-tools marker) is skipped, not failed', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    const loadedManifest = manifest.load(targetRoot);
+    loadedManifest.shimRegions.push({ file: '.retired/settings.json', marker: 'retired.marker' });
+    manifest.save(targetRoot, loadedManifest);
+
+    const result = verify(targetRoot);
+    assert.equal(result.ok, true);
+    const check = findCheck(result, 'shims intact');
+    assert.equal(check.status, 'pass');
+    assert.match(check.detail, /\.retired\/settings\.json: retired shim region, ignored/);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Skills layout (plan 0014 U9): per-target skills check driven by manifest.tools.
+// ---------------------------------------------------------------------------
+
+const SIX_SKILLS = ['rea-execute', 'rea-grill', 'rea-init', 'rea-plan', 'rea-tidy', 'rea-wrap'];
+
+test('verify(): healthy install reports a passing "skills present" check covering both targets', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    const result = verify(targetRoot);
+    const check = findCheck(result, 'skills present');
+    assert.ok(check, 'a skills present check must be reported');
+    assert.equal(check.status, 'pass');
+    assert.equal(result.ok, true);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): a skill SKILL.md missing in one target is reported by skill name and target', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    fs.unlinkSync(path.join(targetRoot, '.agents', 'skills', 'rea-grill', 'SKILL.md'));
+    const result = verify(targetRoot);
+    const check = findCheck(result, 'skills present');
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /rea-grill/);
+    assert.match(check.detail, /\.agents\/skills/);
+    assert.doesNotMatch(check.detail, /\.claude\/skills\/rea-grill/);
+    assert.equal(result.ok, false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): a wholly absent skill dir is reported by name', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    fs.rmSync(path.join(targetRoot, '.claude', 'skills', 'rea-tidy'), { recursive: true, force: true });
+    const check = findCheck(verify(targetRoot), 'skills present');
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /rea-tidy/);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): a deleted references/ file recorded in ownedFiles fails the skills check by skill name', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    const m = manifest.load(targetRoot);
+    const ref = manifest.listOwned(m).find((f) => /^\.claude\/skills\/[^/]+\/references\//.test(f));
+    assert.ok(ref, 'sanity: some skill ships a references/ file');
+    fs.unlinkSync(path.join(targetRoot, ref));
+    const check = findCheck(verify(targetRoot), 'skills present');
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, new RegExp(ref.split('/')[2]));
+    assert.match(check.detail, /references\//);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): tools=["claude"] checks only .claude/skills (absent .agents/ is fine)', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    const m = manifest.createEmptyManifest();
+    place(REPO_ROOT, targetRoot, m, ['claude']);
+    writeShims(REPO_ROOT, targetRoot, m);
+    m.tools = ['claude'];
+    manifest.save(targetRoot, m);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.agents')), false);
+    const result = verify(targetRoot);
+    assert.equal(findCheck(result, 'skills present').status, 'pass');
+    assert.equal(result.ok, true);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): a pre-0.2.0 manifest without tools fails with a re-run setup message; other checks still run', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    const m = manifest.load(targetRoot);
+    delete m.tools;
+    manifest.save(targetRoot, m);
+    const result = verify(targetRoot);
+    const check = findCheck(result, 'skills present');
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /setup/);
+    assert.match(check.detail, /tools/);
+    assert.equal(findCheck(result, 'core/ + scaffold').status, 'pass');
+    assert.equal(findCheck(result, 'shims intact').status, 'pass');
+    assert.equal(result.ok, false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): an invalid tools value in the manifest is a clean fail, not a throw', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    const manifestPath = path.join(targetRoot, manifest.MANIFEST_REL_PATH);
+    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    raw.tools = ['claude', 'bogus'];
+    fs.writeFileSync(manifestPath, JSON.stringify(raw));
+    const result = verify(targetRoot);
+    assert.equal(result.ok, false);
+    assert.ok(result.checks.some((c) => c.status === 'fail' && /tools/.test(c.detail)));
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('verify(): the expected skill set is the six shipped skills', () => {
+  const targetRoot = buildHealthyFixture();
+  try {
+    for (const name of SIX_SKILLS) {
+      assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', name, 'SKILL.md')), name);
     }
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });

@@ -29,24 +29,28 @@
  *                           path that would escape targetRoot — lexically or
  *                           via an in-root symlink/junction — is reported as
  *                           a failure rather than thrown out of verify()).
+ *   2b. skills present   - for each target in manifest `tools` (validated by
+ *                           manifest.validateTools), every shipped skill has
+ *                           its SKILL.md and every recorded references/ file;
+ *                           misses are reported by skill name. No `tools`
+ *                           (pre-0.2.0) -> fail telling the user to re-run setup.
  *   3. core/ + scaffold  - the core/{principles,craft-checklist,rea-schema}.md
  *                           trio and the four typed .rea/ scaffold dirs
  *                           (knowledge/decisions/sessions/plans) exist. A
  *                           scaffold dir deleted/replaced between the
  *                           existence check and the stat (a TOCTOU race) is
  *                           treated as missing rather than throwing.
- *   4. shims intact      - for each manifest shimRegions[] entry, branch on
- *                           its recorded `marker` (never on the filename): a
- *                           `'readev-tools'` entry (a markdown shim — CLAUDE.md
- *                           or AGENTS.md) still contains both managed markers,
- *                           correctly ordered (start strictly before end —
- *                           a reversed pair is not treated as intact), and —
+ *   4. shims intact      - each manifest shimRegions[] entry whose marker is
+ *                           `readev-tools` (a markdown shim: CLAUDE.md or
+ *                           AGENTS.md) still contains both managed markers,
+ *                           correctly ordered (start strictly before end — a
+ *                           reversed pair is not treated as intact), and —
  *                           only when its managed body is a single line (a
  *                           pointer shim like CLAUDE.md, never AGENTS.md's
  *                           own multi-line body) — that line is
- *                           `@AGENTS.md`; a `'context.fileName'` entry (the
- *                           Gemini JSON shim) still has 'AGENTS.md' inside an
- *                           array at context.fileName. A malformed
+ *                           `@AGENTS.md`. An entry with any other marker is a
+ *                           retired shim region from an older install: it is
+ *                           skipped with a non-failing note. A malformed
  *                           shimRegions[] entry (not an object, or missing a
  *                           string file/marker) is reported as its own
  *                           problem line rather than throwing.
@@ -78,6 +82,12 @@ const path = require('node:path');
 const manifest = require('./manifest.js');
 const shims = require('./shims.js');
 const safePath = require('./safe-path.js');
+const { LAYOUT } = require('./place.js');
+
+// Single source for the expected skill set: the skill directories this package
+// ships under templates/skills/ (the same srcDir place.js copies from), so the
+// list can never drift from what setup places.
+const SKILLS_SRC_DIR = path.join(__dirname, '..', LAYOUT.targets.claude.srcDir);
 
 const CORE_FILES = ['principles.md', 'craft-checklist.md', 'rea-schema.md'];
 const REA_SCAFFOLD_TYPES = ['knowledge', 'decisions', 'sessions', 'plans'];
@@ -119,6 +129,70 @@ function checkOwnedFilesPresent(targetRoot, owned) {
   return {
     status: 'pass',
     detail: `${owned.length} of ${owned.length} owned file(s) present`,
+  };
+}
+
+/** Names of the skills this package ships (each a directory under templates/skills/). */
+function shippedSkillNames() {
+  return fs
+    .readdirSync(SKILLS_SRC_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/**
+ * Checks that, for every target in the manifest's `tools`, each shipped skill
+ * has its SKILL.md on disk and every ownedFiles path recorded under that
+ * skill's directory (SKILL.md, references/...) still exists. Problems are
+ * reported per skill by name. A manifest without `tools` (pre-0.2.0) or with
+ * an invalid one is a clean fail, never a throw.
+ */
+function checkSkillsPresent(targetRoot, loadedManifest, owned) {
+  if (loadedManifest.tools === undefined) {
+    return {
+      status: 'fail',
+      detail: 'manifest has no "tools" field (installed before 0.2.0) — re-run `npx readev-tools setup` to upgrade it',
+    };
+  }
+  let tools;
+  let skills;
+  try {
+    tools = manifest.validateTools(loadedManifest.tools);
+    skills = shippedSkillNames();
+  } catch (err) {
+    return { status: 'fail', detail: `cannot check skills: ${err.message}` };
+  }
+
+  const problems = [];
+  for (const tool of tools) {
+    const destDir = LAYOUT.targets[tool].destDir;
+    for (const skill of skills) {
+      const skillRel = `${destDir}/${skill}`;
+      const missing = [];
+      const skillMd = `${skillRel}/SKILL.md`;
+      const recorded = owned.filter((rel) => rel.startsWith(`${skillRel}/`));
+      for (const rel of new Set([skillMd, ...recorded])) {
+        try {
+          if (!fs.existsSync(safePath.resolveInsideRoot(targetRoot, rel))) {
+            missing.push(rel.slice(skillRel.length + 1));
+          }
+        } catch {
+          missing.push(`${rel.slice(skillRel.length + 1)} (unresolvable)`);
+        }
+      }
+      if (missing.length > 0) {
+        problems.push(`${skill} (${destDir}): missing ${missing.join(', ')}`);
+      }
+    }
+  }
+
+  if (problems.length > 0) {
+    return { status: 'fail', detail: `skill problem(s):\n- ${problems.join('\n- ')}` };
+  }
+  return {
+    status: 'pass',
+    detail: `${skills.length} skill(s) present for target(s): ${tools.join(', ')}`,
   };
 }
 
@@ -251,40 +325,10 @@ function checkMarkdownShimRegion(targetRoot, relFile) {
 }
 
 /**
- * Validates the Gemini JSON shim region (a manifest shimRegions[] entry
- * whose marker is 'context.fileName' — .gemini/settings.json). Returns
- * `null` when intact, or a human-readable problem string otherwise.
- */
-function checkGeminiShimRegion(targetRoot, relFile) {
-  let absPath;
-  try {
-    absPath = safePath.resolveInsideRoot(targetRoot, relFile);
-  } catch (err) {
-    return `${relFile}: unresolvable (${err.message})`;
-  }
-  if (!fs.existsSync(absPath)) {
-    return `${relFile}: file is missing`;
-  }
-
-  let settings;
-  try {
-    settings = JSON.parse(fs.readFileSync(absPath, 'utf8'));
-  } catch (err) {
-    return `${relFile}: not valid JSON (${err.message})`;
-  }
-
-  const fileName = settings && settings.context && settings.context.fileName;
-  if (!Array.isArray(fileName) || !fileName.includes('AGENTS.md')) {
-    return `${relFile}: context.fileName does not include "AGENTS.md"`;
-  }
-
-  return null;
-}
-
-/**
- * Checks every manifest shimRegions[] entry, branching per-entry on its
- * recorded `marker` value (never on the filename). Returns {status, detail}
- * for the single 'shims intact' check.
+ * Checks every manifest shimRegions[] entry recorded with the `readev-tools`
+ * marker as a markdown marker-block shim. Entries with any other marker are
+ * retired regions from an older install: skipped, with a non-failing note.
+ * Returns {status, detail} for the single 'shims intact' check.
  */
 function checkShimsIntact(targetRoot, shimRegions) {
   if (shimRegions.length === 0) {
@@ -292,6 +336,8 @@ function checkShimsIntact(targetRoot, shimRegions) {
   }
 
   const problems = [];
+  const notes = [];
+  let checked = 0;
   for (const region of shimRegions) {
     // Defend against a poisoned manifest (e.g. shimRegions: [null], or an
     // entry missing its file/marker string) — never let a malformed entry
@@ -308,14 +354,15 @@ function checkShimsIntact(targetRoot, shimRegions) {
       continue;
     }
 
-    let problem;
-    if (region.marker === 'context.fileName') {
-      problem = checkGeminiShimRegion(targetRoot, region.file);
-    } else {
-      // Every other recorded marker value is a markdown marker-block shim
-      // (currently always 'readev-tools' — CLAUDE.md/AGENTS.md).
-      problem = checkMarkdownShimRegion(targetRoot, region.file);
+    // Only `readev-tools` regions are markdown marker-block shims
+    // (CLAUDE.md / AGENTS.md); anything else is retired and ignored.
+    if (region.marker !== 'readev-tools') {
+      notes.push(`${region.file}: retired shim region, ignored — re-run setup to drop it`);
+      continue;
     }
+
+    checked += 1;
+    const problem = checkMarkdownShimRegion(targetRoot, region.file);
     if (problem) {
       problems.push(problem);
     }
@@ -324,7 +371,8 @@ function checkShimsIntact(targetRoot, shimRegions) {
   if (problems.length > 0) {
     return { status: 'fail', detail: `shim problem(s):\n- ${problems.join('\n- ')}` };
   }
-  return { status: 'pass', detail: `${shimRegions.length} shim region(s) intact` };
+  const detail = `${checked} shim region(s) intact`;
+  return { status: 'pass', detail: notes.length > 0 ? `${detail}\n- ${notes.join('\n- ')}` : detail };
 }
 
 /**
@@ -407,6 +455,9 @@ function verify(targetRoot) {
 
   const ownedResult = checkOwnedFilesPresent(targetRoot, owned);
   recordCheck(checks, 'owned files present', ownedResult.status, ownedResult.detail);
+
+  const skillsResult = checkSkillsPresent(targetRoot, loadedManifest, owned);
+  recordCheck(checks, 'skills present', skillsResult.status, skillsResult.detail);
 
   const coreResult = checkCoreAndScaffold(targetRoot);
   recordCheck(checks, 'core/ + scaffold', coreResult.status, coreResult.detail);

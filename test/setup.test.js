@@ -43,9 +43,9 @@ function requireRealSetupModule() {
       const mod = require('../src/setup.js');
       // A fake stub from cli.test.js's withTempSetup() also exports a `run`
       // function, so "require() succeeded" alone is not proof this is the
-      // real orchestrator — HOST_LAYOUT is only ever exported by the real
+      // real orchestrator — resolveTools is only ever exported by the real
       // src/setup.js, never by any of cli.test.js's fake stub bodies.
-      if (mod && typeof mod.run === 'function' && mod.HOST_LAYOUT) {
+      if (mod && typeof mod.run === 'function' && typeof mod.resolveTools === 'function') {
         return mod;
       }
     } catch (e) {
@@ -62,7 +62,11 @@ function requireRealSetupModule() {
   throw new Error('requireRealSetupModule: could not load a well-formed ../src/setup.js after retries');
 }
 
-const { run } = requireRealSetupModule();
+const realSetup = requireRealSetupModule();
+// Tests never depend on the developer's real PATH: unless a test injects its
+// own `detect`, detection sees no signal at all (-> the default, both targets).
+const noSignalDetect = () => ({ tools: ['claude', 'agents'], signals: [] });
+const run = (targetRoot, opts = {}) => realSetup.run(targetRoot, { detect: noSignalDetect, ...opts });
 
 // The real readev-tools package root (this repo) — templates/ and core/ live here.
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -111,11 +115,11 @@ function captureConsole(fn) {
 /**
  * Builds a minimal fixture readev-tools source tree (mirroring the layout
  * place.js/shims.js/setup.js expect) under a fresh tmp dir:
- *   templates/commands/{a.md,b.md}
- *   templates/agents/x.md
+ *   templates/skills/{a,b}/SKILL.md
+ *   templates/skills/c/references/x.md
  *   core/{principles.md,craft-checklist.md,rea-schema.md}
  *   templates/.rea/{knowledge,decisions,sessions,plans}/README.md
- *   templates/AGENTS.md + templates/shims/{CLAUDE.md,gemini-settings.json}
+ *   templates/AGENTS.md + templates/shims/{CLAUDE.md}
  *     (copied from the real repo so writeShims has well-formed marker
  *     templates to read).
  * Returns the fixture root's absolute path.
@@ -123,9 +127,9 @@ function captureConsole(fn) {
 function buildFixtureSourceRoot() {
   const fixtureRoot = makeTmpRoot('rea-setup-fixture-');
 
-  writeFile(fixtureRoot, 'templates/commands/a.md', '# command a\n');
-  writeFile(fixtureRoot, 'templates/commands/b.md', '# command b\n');
-  writeFile(fixtureRoot, 'templates/agents/x.md', '# agent x\n');
+  writeFile(fixtureRoot, 'templates/skills/a/SKILL.md', '# skill a\n');
+  writeFile(fixtureRoot, 'templates/skills/b/SKILL.md', '# skill b\n');
+  writeFile(fixtureRoot, 'templates/skills/c/references/x.md', '# reference x\n');
   writeFile(fixtureRoot, 'core/principles.md', '# principles\n');
   writeFile(fixtureRoot, 'core/craft-checklist.md', '# craft checklist\n');
   writeFile(fixtureRoot, 'core/rea-schema.md', '# rea schema\n');
@@ -140,10 +144,6 @@ function buildFixtureSourceRoot() {
     path.join(REPO_ROOT, 'templates', 'shims', 'CLAUDE.md'),
     path.join(fixtureRoot, 'templates', 'shims', 'CLAUDE.md')
   );
-  copyFile(
-    path.join(REPO_ROOT, 'templates', 'shims', 'gemini-settings.json'),
-    path.join(fixtureRoot, 'templates', 'shims', 'gemini-settings.json')
-  );
 
   return fixtureRoot;
 }
@@ -153,7 +153,7 @@ function buildFixtureSourceRoot() {
 // test to keep this file's total tmp-dir/file-copy load down, since this
 // suite runs concurrently (as a separate process) alongside five other test
 // files. Cases 2 and 3 still build their OWN fixture, since they mutate it
-// (deleting templates/commands/b.md).
+// (deleting templates/skills/b/SKILL.md).
 let sharedReadonlyFixtureRoot;
 
 before(() => {
@@ -165,14 +165,15 @@ after(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Case 1: legacy host + one-time bridge.
+// Case 1: first run on a host with pre-existing files and no manifest.
 // ---------------------------------------------------------------------------
 
-test('run(): legacy host bridge — places the redesign set, creates the .rea scaffold, prunes retired files, preserves user content, prints the pip-uninstall notice', () => {
+test('run(): first run with no manifest — places the set, creates the .rea scaffold, leaves unowned and user files alone, prints no legacy notice', () => {
   const targetRoot = makeTmpRoot();
   try {
-    // A retired legacy command file (no successor in the redesigned set).
-    const retiredCommand = writeFile(
+    // An unowned command file from an older install: no manifest owns it, so
+    // setup must leave it alone (there is no bridge deletion any more).
+    const unownedCommand = writeFile(
       targetRoot,
       '.claude/commands/rea-commit.md',
       '# legacy rea-commit\n'
@@ -193,8 +194,8 @@ test('run(): legacy host bridge — places the redesign set, creates the .rea sc
 
     // A redesign command is placed.
     assert.ok(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'rea-init.md')),
-      'expected the redesigned rea-init.md command to be placed'
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'rea-init', 'SKILL.md')),
+      'expected the redesigned rea-init skill to be placed'
     );
 
     // The .rea/ typed scaffold exists.
@@ -205,8 +206,8 @@ test('run(): legacy host bridge — places the redesign set, creates the .rea sc
       );
     }
 
-    // The retired legacy command is gone.
-    assert.equal(fs.existsSync(retiredCommand), false, 'the retired rea-commit.md must be pruned');
+    // The unowned file is untouched.
+    assert.ok(fs.existsSync(unownedCommand), 'an unowned rea-commit.md must not be pruned');
 
     // User CLAUDE.md preamble survives.
     const claudeMdAfter = fs.readFileSync(claudeMdPath, 'utf8');
@@ -224,11 +225,11 @@ test('run(): legacy host bridge — places the redesign set, creates the .rea sc
     const owned = manifest.listOwned(manifest.load(targetRoot));
     assert.ok(owned.length > 0, 'the manifest must list a non-empty owned set');
 
-    // The pip-uninstall notice was printed.
-    assert.match(out, /pip uninstall rea-dev/);
+    // No legacy/pip notice is printed.
+    assert.doesNotMatch(out, /pip uninstall|legacy/i);
 
     // Return value sanity.
-    assert.equal(result.isBridge, true);
+    assert.deepEqual(Object.keys(result).sort(), ['failed', 'placed', 'pruned', 'reason', 'refused', 'tools']);
     assert.ok(!('full' in result), 'the full concept was removed — run() must not return a `full` key');
     assert.ok(result.placed > 0);
   } finally {
@@ -246,28 +247,26 @@ test('run(): second run after a template file is dropped prunes it via the manif
   try {
     // Run 1: both a.md and b.md are placed.
     const run1 = run(targetRoot, { sourceRoot: fixtureRoot });
-    assert.equal(run1.isBridge, false);
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')));
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'a', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md')));
 
     // Shrink the template set: b.md no longer exists in the source.
-    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'commands', 'b.md'));
+    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'skills', 'b', 'SKILL.md'));
 
     // Run 2: b.md was owned last run, absent this run -> pruned via the diff.
     const run2 = run(targetRoot, { sourceRoot: fixtureRoot });
-    assert.equal(run2.isBridge, false);
     assert.equal(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')),
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md')),
       false,
       'b.md must be pruned after being dropped from the template set'
     );
     assert.ok(
-      fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')),
+      fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'a', 'SKILL.md')),
       'a.md must survive — it is still in the current template set'
     );
     assert.ok(
-      run2.pruned.includes('.claude/commands/b.md'),
-      'the pruned list returned from run() must name .claude/commands/b.md'
+      run2.pruned.includes('.claude/skills/b/SKILL.md'),
+      'the pruned list returned from run() must name .claude/skills/b/SKILL.md'
     );
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
@@ -285,28 +284,29 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
   const targetRoot = makeTmpRoot();
   // node:fs is a singleton module instance shared by every `require('node:fs')`
   // call in this process, including the one inside src/prune.js — patching
-  // `fs.rmSync` here is therefore visible to prune()'s own delete call, with
+  // `fs.unlinkSync` here is therefore visible to prune()'s own delete call, with
   // no need to touch/monkeypatch src/prune.js itself.
   const originalRmSync = fs.rmSync;
+  const originalUnlinkSync = fs.unlinkSync;
   try {
     // Run 1: both a.md and b.md are placed.
     run(targetRoot, { sourceRoot: fixtureRoot });
-    const bPath = path.join(targetRoot, '.claude', 'commands', 'b.md');
+    const bPath = path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md');
     assert.ok(fs.existsSync(bPath));
 
     // Shrink the template set: b.md no longer exists in the source, so run 2
     // will try to prune it.
-    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'commands', 'b.md'));
+    fs.unlinkSync(path.join(fixtureRoot, 'templates', 'skills', 'b', 'SKILL.md'));
 
     // Simulate a locked/undeletable file (e.g. EBUSY/EPERM on Windows): make
-    // rmSync throw only for b.md's resolved path, pass every other call
+    // unlinkSync throw only for b.md's resolved path, pass every other call
     // through untouched.
     const resolvedBPath = path.resolve(bPath);
-    fs.rmSync = (target, options) => {
+    fs.unlinkSync = (target) => {
       if (path.resolve(target) === resolvedBPath) {
         throw new Error('simulated EBUSY: file is locked');
       }
-      return originalRmSync(target, options);
+      return originalUnlinkSync(target);
     };
 
     const { result: run2 } = captureConsole(() => run(targetRoot, { sourceRoot: fixtureRoot }));
@@ -315,11 +315,11 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
     assert.ok(fs.existsSync(bPath), 'b.md must still exist on disk — the simulated delete failed');
     // ...and run() reports it in `failed`, not `pruned`.
     assert.ok(
-      run2.failed.includes('.claude/commands/b.md'),
-      'the failed list returned from run() must name .claude/commands/b.md'
+      run2.failed.includes('.claude/skills/b/SKILL.md'),
+      'the failed list returned from run() must name .claude/skills/b/SKILL.md'
     );
     assert.equal(
-      run2.pruned.includes('.claude/commands/b.md'),
+      run2.pruned.includes('.claude/skills/b/SKILL.md'),
       false,
       'a failed delete must not also be reported as pruned'
     );
@@ -334,12 +334,12 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
     // integration test's IO footprint down).
     const savedOwned = manifest.listOwned(manifest.load(targetRoot));
     assert.ok(
-      savedOwned.includes('.claude/commands/b.md'),
-      'the saved manifest must still list .claude/commands/b.md as owned after a failed delete, ' +
+      savedOwned.includes('.claude/skills/b/SKILL.md'),
+      'the saved manifest must still list .claude/skills/b/SKILL.md as owned after a failed delete, ' +
         'so the next run retries pruning it'
     );
   } finally {
-    fs.rmSync = originalRmSync;
+    fs.unlinkSync = originalUnlinkSync;
     originalRmSync(targetRoot, { recursive: true, force: true });
     originalRmSync(fixtureRoot, { recursive: true, force: true });
   }
@@ -352,7 +352,7 @@ test('run(): a file that fails to delete during prune is re-recorded as owned in
 
 test('place(): sourceRoot === targetRoot (running the installer against its own dev checkout) does not truncate or throw copying core/ onto itself', () => {
   // Uses the shared READ-ONLY fixture tree (never the real repo root —
-  // place() would otherwise write .claude/commands, .claude/agents and
+  // place() would otherwise write .claude/skills and
   // .rea/ scaffold files straight into this actual repository's working
   // tree) as BOTH source and target, reproducing the ADR 0001 dogfood
   // scenario in miniature: LAYOUT's `core -> core` entry means srcDirAbs
@@ -432,12 +432,253 @@ test('run(): a mid-run crash (ambiguous CLAUDE.md markers) throws, leaves no man
     // the expected placed files are present.
     const retryResult = run(targetRoot, { sourceRoot: fixtureRoot });
     assert.ok(fs.existsSync(manifestPath), 'the manifest must now exist after a successful retry');
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'a.md')));
-    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'commands', 'b.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'a', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude', 'skills', 'b', 'SKILL.md')));
     assert.ok(retryResult.placed > 0);
   } finally {
     // fixtureRoot is the shared read-only fixture (cleaned up once, by the
     // module-level after() hook) — only targetRoot belongs to this test.
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// A retired tool-settings shim: setup creates no such dir, and an upgrade over
+// an old manifest that still lists it never deletes or rewrites the user file.
+// ---------------------------------------------------------------------------
+
+const LEGACY_SETTINGS_REL = '.gemini/settings.json';
+
+test('run(): creates no legacy tool-settings dir on a clean host', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: REPO_ROOT });
+    assert.equal(fs.existsSync(path.join(targetRoot, path.dirname(LEGACY_SETTINGS_REL))), false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): over an old manifest with a stale shimRegion for the retired settings file, the user file stays byte-identical and the region is dropped', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    const userContent = '{"userKey": {"nested": true}, "context": {"fileName": ["AGENTS.md", "OTHER.md"]}}\n';
+    const settingsPath = writeFile(targetRoot, LEGACY_SETTINGS_REL, userContent);
+
+    // Old (pre-0.2.0) manifest: the settings file was tracked as a shimRegion
+    // (never as an owned file).
+    const old = manifest.createEmptyManifest();
+    manifest.recordShimRegion(old, LEGACY_SETTINGS_REL, 'context.fileName');
+    manifest.save(targetRoot, old);
+
+    // Loading the stale manifest must not throw.
+    assert.equal(manifest.load(targetRoot).shimRegions.length, 1);
+
+    run(targetRoot, { sourceRoot: REPO_ROOT });
+
+    assert.equal(fs.readFileSync(settingsPath, 'utf8'), userContent);
+    const after = manifest.load(targetRoot);
+    assert.ok(!after.shimRegions.some((r) => r.file === LEGACY_SETTINGS_REL), 'stale region must be dropped');
+    assert.ok(!manifest.listOwned(after).includes(LEGACY_SETTINGS_REL));
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// --tools targets with a saved choice (plan 0014 U6)
+// ---------------------------------------------------------------------------
+
+test('run(): no flag and no saved choice installs both targets and saves tools in the manifest', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.agents/skills/c/references/x.md')));
+    assert.deepEqual(manifest.load(targetRoot).tools, ['claude', 'agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): tools=["agents"] places only .agents/skills; a later run without tools reuses the saved choice', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['agents'] });
+    assert.ok(fs.existsSync(path.join(targetRoot, '.agents/skills/a/SKILL.md')));
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false);
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false, 'saved choice reused');
+    assert.deepEqual(manifest.load(targetRoot).tools, ['agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): changing both -> claude prunes the deselected .agents/skills owned files', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude', 'agents'] });
+    const res = run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] });
+    assert.ok(res.pruned.includes('.agents/skills/a/SKILL.md'));
+    assert.equal(fs.existsSync(path.join(targetRoot, '.agents/skills/a/SKILL.md')), false);
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.deepEqual(manifest.load(targetRoot).tools, ['claude']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): an invalid tools value (flag or saved) throws naming valid values and places nothing', () => {
+  const { resolveTools } = require('../src/setup.js');
+  assert.throws(() => resolveTools({ flag: ['constructor'] }), /claude, agents/);
+  assert.throws(() => resolveTools({ saved: ['cursor'] }), /claude, agents/);
+  const targetRoot = makeTmpRoot();
+  try {
+    assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['cursor'] }), /claude, agents/);
+    assert.deepEqual(fs.readdirSync(targetRoot), []);
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["constructor"]}');
+    assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }), /claude, agents/);
+    assert.equal(fs.existsSync(path.join(targetRoot, 'core')), false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): --tools repairs an invalid saved tools choice, warning once, and saves the flag value', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["bogus"]}');
+    const { result, out } = captureConsole(() =>
+      run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] })
+    );
+    assert.deepEqual(result.tools, ['claude']);
+    assert.match(out, /saved tools choice was invalid and has been replaced/);
+    assert.deepEqual(manifest.load(targetRoot).tools, ['claude']);
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): an invalid saved tools choice without --tools throws a clean error naming valid values and --tools, placing nothing', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"tools":["bogus"]}');
+    assert.throws(
+      () => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }),
+      (err) =>
+        /saved tools choice.*invalid[\s\S]*claude, agents[\s\S]*--tools/.test(err.message) &&
+        !/already have been written/.test(err.message)
+    );
+    assert.equal(fs.existsSync(path.join(targetRoot, 'core')), false);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.claude')), false);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): a failure after files were written says so and leaves the previous manifest in place', () => {
+  const targetRoot = makeTmpRoot();
+  const originalSave = manifest.save;
+  try {
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] });
+    const manifestPath = path.join(targetRoot, manifest.MANIFEST_REL_PATH);
+    const before = fs.readFileSync(manifestPath, 'utf8');
+
+    manifest.save = () => {
+      throw new Error('simulated ENOSPC');
+    };
+    assert.throws(
+      () => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['agents'] }),
+      (err) =>
+        /simulated ENOSPC/.test(err.message) &&
+        /may already have been written/.test(err.message) &&
+        /re-run setup/.test(err.message)
+    );
+    assert.equal(fs.readFileSync(manifestPath, 'utf8'), before, 'the previous manifest must be untouched');
+  } finally {
+    manifest.save = originalSave;
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('resolveTools(): flag beats saved beats default, and reports the reason', () => {
+  const { resolveTools } = require('../src/setup.js');
+  assert.deepEqual(resolveTools({ flag: ['agents'], saved: ['claude'] }), { tools: ['agents'], reason: 'flag' });
+  assert.deepEqual(resolveTools({ saved: ['claude'] }), { tools: ['claude'], reason: 'saved' });
+  assert.deepEqual(resolveTools({}), { tools: ['claude', 'agents'], reason: 'default' });
+});
+
+test('resolveTools(): detected signals sit between saved and default and name their reason', () => {
+  const { resolveTools } = require('../src/setup.js');
+  const detected = { tools: ['agents'], signals: ['codex on PATH', '.agents/'] };
+  assert.deepEqual(resolveTools({ detected }), { tools: ['agents'], reason: 'detected: codex on PATH, .agents/' });
+  assert.deepEqual(resolveTools({ saved: ['claude'], detected }), { tools: ['claude'], reason: 'saved' });
+  assert.deepEqual(resolveTools({ flag: ['claude'], detected }), { tools: ['claude'], reason: 'flag' });
+  assert.deepEqual(
+    resolveTools({ detected: { tools: ['claude', 'agents'], signals: [] } }),
+    { tools: ['claude', 'agents'], reason: 'default' }
+  );
+});
+
+test('run(): with no flag and no saved choice it uses injected detection and reports tools + reason; a saved choice skips detection', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    let calls = 0;
+    const detect = () => {
+      calls += 1;
+      return { tools: ['agents'], signals: ['.codex/'] };
+    };
+    const res = run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, detect });
+    assert.deepEqual(res.tools, ['agents']);
+    assert.equal(res.reason, 'detected: .codex/');
+    assert.ok(!fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.ok(fs.existsSync(path.join(targetRoot, '.agents/skills/c/references/x.md')));
+    const again = run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, detect });
+    assert.equal(again.reason, 'saved');
+    assert.equal(calls, 1);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): a manifest with non-string ownedFiles entries does not half-apply the install', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), '{"ownedFiles":[null,1]}');
+    run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
+    assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
+    assert.ok(manifest.load(targetRoot).ownedFiles.every((f) => typeof f === 'string'));
+    fs.writeFileSync(path.join(targetRoot, manifest.MANIFEST_REL_PATH), 'null');
+    assert.throws(() => run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot }), /not a JSON object/);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): returns tools, reason and refused, and prints no targets line itself (the CLI report does)', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(targetRoot, '.rea'));
+    fs.writeFileSync(
+      path.join(targetRoot, manifest.MANIFEST_REL_PATH),
+      JSON.stringify({ ownedFiles: ['.env'] })
+    );
+    fs.writeFileSync(path.join(targetRoot, '.env'), 'SECRET=1');
+    const { result, out } = captureConsole(() =>
+      run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot, tools: ['claude'] })
+    );
+    assert.deepEqual(result.tools, ['claude']);
+    assert.equal(result.reason, 'flag');
+    assert.deepEqual(result.refused, ['.env']);
+    assert.equal(fs.existsSync(path.join(targetRoot, '.env')), true);
+    assert.doesNotMatch(out, /targets /);
+  } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });

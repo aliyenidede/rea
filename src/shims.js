@@ -23,18 +23,6 @@
  *     and the block written out reuses the dominant line-ending style
  *     (CRLF vs LF) already present in the file, so a CRLF file never ends
  *     up with mixed line endings. A brand-new file defaults to `\n`.
- *   - The JSON shim (.gemini/settings.json) uses a structured
- *     read-modify-write merge: only `context.fileName` is added/updated,
- *     every other key (top-level or inside `context`) is preserved as
- *     found. REA never reads or writes a GEMINI.md file. The fixed
- *     `['AGENTS.md', 'GEMINI.md']` pair is hard-coded in this module (it is
- *     not read from `templates/shims/gemini-settings.json` at runtime —
- *     that file exists only as human-readable documentation of the shape).
- *     Because this file is MERGED into (never fully owned the way a
- *     managed-block file is), it is tracked via a manifest shimRegion, not
- *     `ownedFiles` — recording it as owned would make it eligible for
- *     prune's blind-delete path and could destroy the user's other Gemini
- *     settings.
  *
  * The canonical managed content for the markdown shims is not hard-coded
  * here: it is read from the shipped template files (`templates/AGENTS.md`,
@@ -67,31 +55,10 @@
  *                                            count. Throws if `existingContent`
  *                                            has any marker count other than
  *                                            "one well-formed pair" or "none".
- *   mergeGeminiSettings(existingSettings)  - pure function; returns a new settings
- *                                            object with `context.fileName` set to
- *                                            ['AGENTS.md', 'GEMINI.md'], every other
- *                                            key (top-level or inside `context`)
- *                                            preserved. `existingSettings` may be
- *                                            null/undefined (missing file).
- *   writeShims(sourceRoot, targetRoot, manifest) - writes CLAUDE.md, AGENTS.md and
- *                                            .gemini/settings.json under targetRoot
- *                                            using the templates under sourceRoot,
+ *   writeShims(sourceRoot, targetRoot, manifest) - writes CLAUDE.md and AGENTS.md
+ *                                            under targetRoot using the templates
+ *                                            under sourceRoot,
  *                                            recording each write in `manifest`.
- *   CLAUDE_SHIM_PREFIX                     - the literal one-line note text this
- *                                            module prepends above the managed
- *                                            markers when CREATING a brand-new
- *                                            CLAUDE.md (the `createPrefix` passed
- *                                            to `applyMarkerBlock` for CLAUDE.md in
- *                                            `writeShims`), kept as a hard-coded
- *                                            constant here — the single source of
- *                                            truth other modules (src/legacy-scan.js)
- *                                            compare a host's existing CLAUDE.md
- *                                            pre-marker content against, to avoid
- *                                            mistaking a freshly-shimmed CLAUDE.md
- *                                            for a legacy one. Kept in sync with
- *                                            `templates/shims/CLAUDE.md` by a
- *                                            drift-guard test (test/legacy-scan.test.js),
- *                                            not read from disk at require-time.
  */
 
 const fs = require('node:fs');
@@ -102,24 +69,6 @@ const safePath = require('./safe-path');
 
 const MARKER_START = '<!-- readev-tools:start -->';
 const MARKER_END = '<!-- readev-tools:end -->';
-
-/**
- * The literal prefix text this module prepends above the managed markers when
- * CREATING a brand-new CLAUDE.md (see `writeShims`'s `claudeTemplate.prefix`,
- * itself parsed from `templates/shims/CLAUDE.md`). Hard-coded here (not read
- * from disk) so it is available as a plain constant to callers that only want
- * to compare against it (src/legacy-scan.js) without needing a `sourceRoot`.
- * A drift-guard test (test/legacy-scan.test.js) asserts this stays
- * byte-identical to the real template's own pre-marker content, so the two
- * can never silently diverge.
- */
-const CLAUDE_SHIM_PREFIX =
-  '# CLAUDE.md\n' +
-  '\n' +
-  'This project uses [`AGENTS.md`](AGENTS.md) as its single source of behaviour and memory\n' +
-  'instructions. Content you add outside the managed markers below is yours to keep — a re-init or\n' +
-  'update only touches the managed region.\n' +
-  '\n';
 
 // Matches the full marker pair (start marker, tolerant interior newline, body,
 // tolerant interior newline, end marker), tolerant of CRLF line endings.
@@ -132,11 +81,6 @@ const MARKER_BLOCK_RE = new RegExp(
 // The label recorded in the manifest's shimRegions for every markdown shim
 // written by this module.
 const SHIM_MARKER_LABEL = 'readev-tools';
-
-// The label recorded in the manifest's shimRegions for the Gemini JSON shim
-// (it is tracked as a shim region, never as an owned/deletable file — see
-// the module docstring's "Shim write semantics" section).
-const GEMINI_SHIM_MARKER_LABEL = 'context.fileName';
 
 function escapeRegExp(literal) {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -249,37 +193,6 @@ function applyMarkerBlock(existingContent, managedBody, options = {}) {
 }
 
 /**
- * Returns true if `value` is a plain object — `typeof value === 'object'`,
- * non-null, and NOT an array. Guards `mergeGeminiSettings` (and its context
- * sub-object check) against `typeof [] === 'object'` treating an array as
- * spreadable settings, which would scatter it into numeric-key properties
- * instead of being reset to `{}`.
- */
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Pure function: returns a NEW settings object with `context.fileName` set
- * to `['AGENTS.md', 'GEMINI.md']`, preserving every other key — top-level or
- * nested inside `context` — exactly as found. `existingSettings` may be
- * null/undefined (missing/empty file) or a non-plain-object (e.g. an array),
- * in which case it is treated as `{}`.
- */
-function mergeGeminiSettings(existingSettings) {
-  const base = isPlainObject(existingSettings) ? existingSettings : {};
-  const existingContext = isPlainObject(base.context) ? base.context : {};
-
-  return {
-    ...base,
-    context: {
-      ...existingContext,
-      fileName: ['AGENTS.md', 'GEMINI.md'],
-    },
-  };
-}
-
-/**
  * Splits a marker-wrapped template file's content into `{ prefix, body }`:
  * `prefix` is everything before the start marker (e.g. CLAUDE.md's one-line
  * note); `body` is the interior content between the markers (no leading/
@@ -319,49 +232,11 @@ function writeMarkdownShim(targetRoot, relFile, managedBody, createPrefix, manif
 }
 
 /**
- * Writes the .gemini/settings.json shim under targetRoot, merging in
- * context.fileName. This file is a USER file readev-tools only ever merges a
- * key into — it is recorded as a manifest shimRegion, NEVER as an owned
- * file, so prune's blind-delete-when-no-longer-owned path can never target
- * it (see the module docstring's "Shim write semantics" section).
- */
-function writeGeminiShim(targetRoot, relFile, manifestObj) {
-  const destPath = safePath.resolveInsideRoot(targetRoot, relFile);
-
-  let existingSettings = {};
-  if (fs.existsSync(destPath)) {
-    const raw = fs.readFileSync(destPath, 'utf8');
-    if (raw.trim().length > 0) {
-      try {
-        existingSettings = JSON.parse(raw);
-      } catch (err) {
-        throw new Error(`Existing Gemini settings file is not valid JSON: ${destPath}: ${err.message}`);
-      }
-    }
-  }
-
-  const merged = mergeGeminiSettings(existingSettings);
-
-  fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  fs.writeFileSync(destPath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
-
-  if (manifestObj) {
-    manifest.recordShimRegion(
-      manifestObj,
-      manifest.normalizeRelPath(destPath, targetRoot),
-      GEMINI_SHIM_MARKER_LABEL
-    );
-  }
-}
-
-/**
- * Writes all shims (CLAUDE.md, AGENTS.md, .gemini/settings.json) under
- * `targetRoot`. The markdown shims' managed content is read from the
- * canonical templates under `sourceRoot` (`templates/AGENTS.md`,
- * `templates/shims/CLAUDE.md`); the Gemini JSON shim's `context.fileName`
- * pair is fixed in code (see `mergeGeminiSettings`), not read from a
- * template. Records every write in `manifest` (src/manifest.js). Safe to
- * call repeatedly (idempotent) and never destroys content it does not own.
+ * Writes all shims (CLAUDE.md, AGENTS.md) under `targetRoot`. The managed
+ * content is read from the canonical templates under `sourceRoot`
+ * (`templates/AGENTS.md`, `templates/shims/CLAUDE.md`). Records every write
+ * in `manifest` (src/manifest.js). Safe to call repeatedly (idempotent) and
+ * never destroys content it does not own.
  */
 function writeShims(sourceRoot, targetRoot, manifestObj) {
   const agentsTemplatePath = path.join(sourceRoot, 'templates', 'AGENTS.md');
@@ -371,19 +246,15 @@ function writeShims(sourceRoot, targetRoot, manifestObj) {
   const claudeTemplatePath = path.join(sourceRoot, 'templates', 'shims', 'CLAUDE.md');
   const claudeTemplate = parseTemplate(fs.readFileSync(claudeTemplatePath, 'utf8'), claudeTemplatePath);
   writeMarkdownShim(targetRoot, 'CLAUDE.md', claudeTemplate.body, claudeTemplate.prefix, manifestObj);
-
-  writeGeminiShim(targetRoot, '.gemini/settings.json', manifestObj);
 }
 
 module.exports = {
   MARKER_START,
   MARKER_END,
-  CLAUDE_SHIM_PREFIX,
   applyMarkerBlock,
   // Exported so verify.js can apply this module's own "exactly one pair"
   // rule when reporting on a managed file, instead of keeping a second copy
   // of the counting logic that could drift from the write path's.
   countOccurrences,
-  mergeGeminiSettings,
   writeShims,
 };

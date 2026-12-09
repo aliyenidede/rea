@@ -11,33 +11,27 @@
  * logic of its own.
  *
  * Orchestration order (see the inline comments in run() for why):
- *   1. detect  (legacy host? existing manifest?)
- *   2. load the PRE-RUN manifest into memory (captured before any write)
- *   3. place   (into a FRESH in-memory manifest for this run)
- *   4. shims
- *   5. prune   (diffs the pre-run snapshot vs this run's owned set — never a
- *               fresh disk re-read; on the one-time legacy bridge, also
- *               deletes the hard-coded retired list)
- *   6. save the fresh manifest LAST — a terminal, all-or-nothing commit. A
+ *   1. load the PRE-RUN manifest into memory (captured before any write)
+ *   2. place   (into a FRESH in-memory manifest for this run)
+ *   3. shims
+ *   4. prune   (diffs the pre-run snapshot vs this run's owned set — never a
+ *               fresh disk re-read)
+ *   5. save the fresh manifest LAST — a terminal, all-or-nothing commit. A
  *      crash before this step leaves the OLD manifest on disk, so a retry
  *      keeps the correct previously-owned basis.
  *
- * `run()`'s only side-effecting choice of its own is *when* to print the
- * one-off legacy pip-uninstall notice on the bridge — the installer itself
- * never touches GitHub or CI; setup is the mechanical placement + shims +
- * prune + manifest only. GitHub/CI wiring lives in `/rea-init --full`
- * inside the AI coding tool, never in this CLI.
+ * The installer never touches GitHub or CI; setup is the mechanical placement + shims +
+ * prune + manifest only.
  *
  * Node built-ins only, plus the sibling modules listed above.
  *
  * Exported API:
- *   HOST_LAYOUT              - the host-layout descriptor this orchestrator
- *                               wires today ({ tool: 'claude' }). Adding a
- *                               new host tool is a data addition to
- *                               place.js's LAYOUT table plus this
- *                               descriptor — never a scattered layout
- *                               literal in this file.
- *   run(targetRoot, opts)    - opts: { sourceRoot =
+ *   resolveTools({flag, saved, detected}) - flag > saved > detected >
+ *                               default (every target in
+ *                               manifest.VALID_TOOLS); returns { tools, reason }.
+ *                               Adding a host tool is a data addition to
+ *                               place.js's LAYOUT.targets and manifest.VALID_TOOLS.
+ *   run(targetRoot, opts)    - opts: { tools, sourceRoot =
  *                               path.resolve(__dirname, '..') }. Runs the
  *                               full setup pipeline against targetRoot,
  *                               reading source content from sourceRoot (the
@@ -45,90 +39,125 @@
  *                               package's own root so a normal CLI install
  *                               needs no override; tests inject a fixture
  *                               sourceRoot). Returns { placed, pruned,
- *                               failed, isBridge } — placed is the
+ *                               failed, refused, tools, reason } — placed is the
  *                               count of files owned by this run, pruned/
- *                               failed are prune()'s deleted/failed arrays.
+ *                               failed/refused are prune()'s deleted/failed/refused arrays.
  */
 
-const fs = require('node:fs');
 const path = require('node:path');
 
 const manifest = require('./manifest.js');
 const { place } = require('./place.js');
 const { writeShims } = require('./shims.js');
 const { prune } = require('./prune.js');
-const { RETIRED_FILES } = require('./retired-list.js');
+const { detectTools } = require('./detect.js');
 
 /**
- * The host-layout descriptor this orchestrator wires today. `tool` selects
- * the per-tool copy layout from place.js's LAYOUT table by name. Adding a
- * new host tool means adding a data entry to that table (and, eventually,
- * letting this descriptor vary) — not scattering a new layout literal
- * through this orchestrator.
+ * Resolves which targets this run installs into. Precedence: the `--tools`
+ * flag, then the choice saved in the manifest, then the default (both
+ * targets). Both the flag and the saved value are validated against the
+ * allowlist (throws on an unknown value). Never reads stdin or prompts.
+ * `detected` ({tools, signals}, from detect.js) sits between saved and the
+ * default; with no signals it falls through to the default.
+ *
+ * @param {{flag?: string[], saved?: string[], detected?: {tools: string[], signals: string[]}}} sources
+ * @returns {{tools: string[], reason: string}} reason is `flag`, `saved`,
+ *   `detected: <signals>` or `default`.
  */
-const HOST_LAYOUT = { tool: 'claude' };
-
-const PIP_UNINSTALL_NOTICE =
-  'Legacy rea-dev detected. You can now: pip uninstall rea-dev; ' +
-  'run `npx readev-tools migrate` to finish the transition.';
-
-/**
- * True if any hard-coded retired (pre-manifest, legacy v0.7.1) file exists
- * under targetRoot. Used only to detect the one-time legacy-host bridge —
- * never consulted again once a host has a manifest.
- */
-function detectLegacyPresent(targetRoot) {
-  return RETIRED_FILES.some((relPath) => fs.existsSync(path.join(targetRoot, relPath)));
+function resolveTools({ flag, saved, detected } = {}) {
+  if (flag !== undefined) {
+    return { tools: manifest.validateTools(flag), reason: 'flag' };
+  }
+  if (saved !== undefined) {
+    return { tools: manifest.validateTools(saved), reason: 'saved' };
+  }
+  if (detected && detected.signals && detected.signals.length > 0) {
+    return {
+      tools: manifest.validateTools(detected.tools),
+      reason: `detected: ${detected.signals.join(', ')}`,
+    };
+  }
+  return { tools: manifest.validateTools([...manifest.VALID_TOOLS]), reason: 'default' };
 }
 
 /**
- * Runs the full setup pipeline against `targetRoot`: detect -> load the
- * pre-run manifest snapshot -> place -> shims -> prune (diffed against that
+ * Runs the full setup pipeline against `targetRoot`: load the pre-run
+ * manifest snapshot -> place -> shims -> prune (diffed against that
  * snapshot) -> save the new manifest last. See the module docstring for the
  * full order rationale.
  *
  * @param {string} targetRoot - the host project root to set up.
  * @param {object} [opts]
+ * @param {string[]} [opts.tools] - the `--tools` choice (validated); when
+ *   omitted the saved manifest choice, else the default, is used.
+ * @param {Function} [opts.detect] - `(hostRoot) => {tools, signals}`; only
+ *   consulted when there is neither a flag nor a saved choice. Injectable so
+ *   tests never depend on the real PATH.
  * @param {string} [opts.sourceRoot] - the readev-tools package root containing
  *   `templates/` and `core/`. Defaults to this package's own root; tests
  *   inject a fixture tree here.
- * @returns {{placed: number, pruned: string[], failed: string[], isBridge:
- *   boolean}}
+ * @returns {{placed: number, pruned: string[], failed: string[], refused: string[], tools: string[], reason: string}}
+ *   `refused` are prune candidates skipped by a guard; `tools`/`reason` are the
+ *   resolved targets and why (printed by the CLI report, not here).
  */
-function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
+function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, detect = detectTools } = {}) {
   targetRoot = path.resolve(targetRoot);
   sourceRoot = path.resolve(sourceRoot);
 
-  // 1. Detect: a legacy host is one with a retired command file present but
-  // no manifest yet — the manifest is what turns "detect legacy every run"
-  // into "detect legacy exactly once".
-  const manifestPath = path.join(targetRoot, manifest.MANIFEST_REL_PATH);
-  const hasManifest = fs.existsSync(manifestPath);
-  const legacyPresent = detectLegacyPresent(targetRoot);
-  const isBridge = legacyPresent && !hasManifest;
-
-  // 2. Load the PRE-RUN manifest into memory now, before any write below —
+  // 1. Load the PRE-RUN manifest into memory now, before any write below —
   // this snapshot is prune's diff basis, never a fresh disk re-read.
-  const preRun = manifest.load(targetRoot);
+  const preRun = manifest.load(targetRoot, { lenientTools: true });
   const previouslyOwned = manifest.listOwned(preRun);
 
-  // 3. Build a FRESH manifest for this run and place into it.
-  const current = manifest.createEmptyManifest();
-  place(sourceRoot, targetRoot, current, HOST_LAYOUT.tool);
+  // An invalid saved `tools` must not block a `--tools` repair; without the
+  // flag it is a clean error (nothing placed yet).
+  if (preRun.invalidToolsError !== undefined) {
+    if (tools === undefined) {
+      throw new Error(`The saved tools choice is invalid. ${preRun.invalidToolsError} Pass --tools=<${manifest.VALID_TOOLS.join(',')}> to replace it.`);
+    }
+    console.warn('readev-tools setup: the saved tools choice was invalid and has been replaced by --tools');
+  }
 
-  // 4. Shims (AGENTS.md / CLAUDE.md managed blocks + the Gemini settings
-  // merge) also record into the same fresh manifest.
+  // Resolve (and validate) the targets BEFORE any write, so an invalid
+  // choice places nothing.
+  const needsDetect = tools === undefined && preRun.tools === undefined;
+  const resolved = resolveTools({
+    flag: tools,
+    saved: preRun.tools,
+    detected: needsDetect ? detect(targetRoot) : undefined,
+  });
+
+  // Everything above only reads. From here on files are written, so a failure
+  // may leave a partial install; the old manifest stays on disk until step 5,
+  // which is what makes a plain re-run safe.
+  try {
+    return writeInstall(sourceRoot, targetRoot, resolved, previouslyOwned);
+  } catch (err) {
+    err.message =
+      `${err.message} — some files may already have been written; the previous manifest is ` +
+      'unchanged, so re-run setup once the cause is fixed.';
+    throw err;
+  }
+}
+
+/** Steps 2-5 of run(): the writing half of the pipeline. */
+function writeInstall(sourceRoot, targetRoot, resolved, previouslyOwned) {
+  // 2. Build a FRESH manifest for this run and place into it.
+  const current = manifest.createEmptyManifest();
+  current.tools = resolved.tools;
+  place(sourceRoot, targetRoot, current, resolved.tools);
+
+  // 3. Shims (AGENTS.md / CLAUDE.md managed blocks) also record into the
+  // same fresh manifest.
   writeShims(sourceRoot, targetRoot, current);
 
   const currentOwned = manifest.listOwned(current);
 
-  // 5. Prune: diff the pre-run snapshot against this run's owned set; on the
-  // one-time bridge, also delete the hard-coded retired list.
-  const pruneResult = prune({ targetRoot, previouslyOwned, currentOwned, isBridge });
+  // 4. Prune: diff the pre-run snapshot against this run's owned set.
+  const pruneResult = prune({ targetRoot, previouslyOwned, currentOwned });
 
-  // A file whose delete threw (e.g. a locked file on Windows, or a failed
-  // bridge retired-file deletion) is obsolete but still present on disk —
-  // and it is NOT in `current` (this run's fresh owned set), since it is no
+  // A file whose delete threw (e.g. a locked file on Windows) is obsolete
+  // but still present on disk — and it is NOT in `current` (this run's fresh owned set), since it is no
   // longer part of the placed/shimmed content. If we saved `current` as-is,
   // that path would drop out of the manifest's ownedFiles entirely, so the
   // next run's `previouslyOwned` would never include it again and prune
@@ -138,14 +167,11 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
     manifest.recordOwned(current, relPath);
   }
 
-  // 6. Save LAST — a terminal, all-or-nothing commit. A crash before this
+  // 5. Save LAST — a terminal, all-or-nothing commit. A crash before this
   // point leaves the OLD manifest on disk, so a retry still diffs against
   // the correct previously-owned basis.
   manifest.save(targetRoot, current);
 
-  if (isBridge) {
-    console.log(PIP_UNINSTALL_NOTICE);
-  }
   if (pruneResult.failed.length > 0) {
     console.warn(
       `readev-tools setup: could not remove ${pruneResult.failed.length} obsolete file(s): ` +
@@ -157,11 +183,13 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..') } = {}) {
     placed: currentOwned.length,
     pruned: pruneResult.deleted,
     failed: pruneResult.failed,
-    isBridge,
+    refused: pruneResult.refused,
+    tools: resolved.tools,
+    reason: resolved.reason,
   };
 }
 
 module.exports = {
-  HOST_LAYOUT,
+  resolveTools,
   run,
 };

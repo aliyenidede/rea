@@ -11,10 +11,10 @@
  *      placed `.md` file resolves at the HOST layout — not the source-tree
  *      layout. This is lesson L301: a template file's relative links are
  *      authored for where the file LANDS in a host project (e.g. an agent at
- *      `.claude/agents/x.md` reaches `core/rea-schema.md` via
- *      `../../core/rea-schema.md`), which is a different depth than the
+ *      `.claude/skills/x/SKILL.md` reaches `core/rea-schema.md` via
+ *      `../../../core/rea-schema.md`), which is a different depth than the
  *      file's location in this source tree.
- *   2. No placed agent/command `.md` body contains an unmatched HTML/XML
+ *   2. No placed skill `.md` body contains an unmatched HTML/XML
  *      closing tag — backstops PF-1, which removed a stray `</content>` tag
  *      left over from a prior authoring mistake.
  *
@@ -41,8 +41,8 @@ function makeTmpRoot() {
 }
 
 /**
- * Places the full real template set (commands, agents, core trio, the `.rea/`
- * scaffold, and the AGENTS.md/CLAUDE.md/.gemini shims) into a fresh temp
+ * Places the full real template set (skills, core trio, the `.rea/`
+ * scaffold, and the AGENTS.md/CLAUDE.md shims) into a fresh temp
  * host, mirroring src/setup.js's real call order (place() then writeShims(),
  * both against the same manifest). Returns the temp host's absolute path.
  */
@@ -280,14 +280,11 @@ test('findUnmatchedClosingTags() heuristic: ignores placeholders/code/comments, 
   );
 });
 
-test('no placed agent/command .md body contains an unmatched HTML/XML closing tag (backstops PF-1)', () => {
+test('no placed skill .md body contains an unmatched HTML/XML closing tag (backstops PF-1)', () => {
   const targetRoot = placeIntoTempHost();
   try {
-    const mdFiles = [
-      ...listMarkdownFilesRecursive(path.join(targetRoot, '.claude', 'commands')),
-      ...listMarkdownFilesRecursive(path.join(targetRoot, '.claude', 'agents')),
-    ];
-    assert.ok(mdFiles.length > 0, 'sanity: agent/command files were placed');
+    const mdFiles = listMarkdownFilesRecursive(path.join(targetRoot, '.claude', 'skills'));
+    assert.ok(mdFiles.length > 0, 'sanity: skill files were placed');
 
     const failures = [];
     for (const filePath of mdFiles) {
@@ -305,5 +302,63 @@ test('no placed agent/command .md body contains an unmatched HTML/XML closing ta
     );
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// TEST 3 — Agent Skills spec conformance for every source skill (plan 0014)
+// ---------------------------------------------------------------------------
+
+const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** Parses the leading `---` frontmatter of a SKILL.md into a flat key/value map. */
+function parseFrontmatter(content) {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  assert.ok(match, 'SKILL.md must start with a --- frontmatter block');
+  const fields = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    let value = kv[2].trim();
+    // Only single-line scalars are parsed; a block scalar would read as ">" or "|" and
+    // pass the length check without validating anything, so reject it outright.
+    assert.ok(!/^[>|]/.test(value), `frontmatter "${kv[1]}" must be a single-line value, not a YAML block scalar`);
+    if (/^".*"$/.test(value) || /^'.*'$/.test(value)) {
+      value = value.slice(1, -1);
+    }
+    fields[kv[1]] = value;
+  }
+  return fields;
+}
+
+test('every templates/skills/<name>/SKILL.md conforms to the Agent Skills spec (name, description, length)', () => {
+  const skillsRoot = path.join(SOURCE_ROOT, 'templates', 'skills');
+  assert.ok(fs.existsSync(skillsRoot), 'templates/skills/ must exist');
+  const skillDirs = fs
+    .readdirSync(skillsRoot, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+  assert.deepEqual(
+    skillDirs,
+    ['rea-execute', 'rea-grill', 'rea-init', 'rea-plan', 'rea-tidy', 'rea-wrap'],
+    'exactly the six skills'
+  );
+
+  for (const dirName of skillDirs) {
+    const skillPath = path.join(skillsRoot, dirName, 'SKILL.md');
+    assert.ok(fs.existsSync(skillPath), `${dirName}/SKILL.md must exist`);
+    const content = fs.readFileSync(skillPath, 'utf8');
+    const fm = parseFrontmatter(content);
+
+    assert.match(fm.name, SKILL_NAME_RE, `${dirName}: name must be lowercase a-z0-9 with single hyphens`);
+    assert.equal(fm.name, dirName, `${dirName}: name must equal the directory name`);
+    assert.ok(fm.name.length <= 64, `${dirName}: name must be <= 64 chars`);
+    assert.ok(
+      typeof fm.description === 'string' && fm.description.length >= 1 && fm.description.length <= 1024,
+      `${dirName}: description must be 1-1024 chars (got ${(fm.description || '').length})`
+    );
+    const lineCount = content.replace(/\n$/, '').split('\n').length;
+    assert.ok(lineCount < 500, `${dirName}: SKILL.md must be < 500 lines (got ${lineCount})`);
   }
 });

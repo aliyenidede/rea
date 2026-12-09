@@ -3,7 +3,7 @@
 /**
  * src/cli.js — CLI dispatcher + target resolution
  *
- * Parses argv into `{verb, target, dryRun}` and dispatches to the handler
+ * Parses argv into `{verb, target}` and dispatches to the handler
  * for that verb. This module has no file IO of its own — it only resolves
  * arguments and delegates.
  *
@@ -12,24 +12,19 @@
  * stdout and return 0 regardless of what else is in argv.
  *
  * Orchestrator contract: setup.run(targetRoot, opts) -> a result object
- * ({placed, pruned, failed, isBridge}), never a number. `handleSetup`
+ * ({placed, pruned, failed}), never a number. `handleSetup`
  * prints that object as a report (`printSetupReport`) and maps it to a
  * numeric exit code (0 ok, 1 if `failed` is
  * non-empty) before returning, since `cli()`'s return value is assigned
  * straight to `process.exitCode` by bin/readev-tools.js, which requires an
  * integer. verify.js's contract: verify(targetRoot) -> {checks, ok}, which
  * `handleVerify` maps to an exit code (0 when `ok`, else 1) after printing a
- * per-check report. migrate.js's contract: migrate(targetRoot, {dryRun}) ->
- * {changed, removed, moved, failed, skipped, findings, nothingToMigrate},
- * which `handleMigrate` maps to an exit code (0 normally, 1 if the
- * aggregate `failed` array is non-empty — `skipped`/`findings` are
- * informational only) after printing `migrate.formatMigrateReport(result)`.
- * All three dispatches lazily require their backing module (via the shared
- * lazyLoadModule() helper) so this module degrades gracefully if any of
- * them is ever absent.
+ * per-check report. Both dispatches lazily require their backing module
+ * (via the shared lazyLoadModule() helper) so this module degrades
+ * gracefully if either is ever absent.
  *
  * Exported API:
- *   parseArgs(argv) - pure argv parser; returns {verb, target, dryRun}.
+ *   parseArgs(argv) - pure argv parser; returns {verb, target}.
  *                      target defaults to process.cwd() when omitted.
  *   cli(argv)        - parses argv, dispatches to the matching verb handler,
  *                       returns an exit code (0 ok, non-zero error).
@@ -43,6 +38,7 @@
  * an installed package.
  */
 const PACKAGE_VERSION = require('../package.json').version;
+const manifest = require('./manifest.js');
 
 /**
  * Recognized flag tokens. Any argv token starting with one or more dashes
@@ -50,17 +46,19 @@ const PACKAGE_VERSION = require('../package.json').version;
  * (see `findUnknownOption`), never silently absorbed as a positional.
  * `--help`/`-h`/`--version` are NOT in this set — they are handled directly
  * inside `cli()`, before this check ever runs (see cli()'s doc comment).
+ * Currently empty: every verb-level option was retired; this is the single
+ * place a future flag is registered.
  */
-const KNOWN_FLAGS = new Set(['--dry-run']);
+const KNOWN_FLAGS = new Set();
+
+/** Value-carrying flags, written `--name=value`; matched by prefix. */
+const TOOLS_FLAG_PREFIX = '--tools=';
 
 /**
  * Parses raw CLI argv (post `process.argv.slice(2)`) into a plain args
  * object. Pure function — no IO, no process.exit. The first non-flag token
  * is the verb; the second non-flag token (if any) is the target path
- * (defaults to `process.cwd()` when omitted); `--dry-run` sets dryRun=true
- * (consumed by the `migrate` verb only — `cli()` refuses it outright for
- * any other verb rather than letting a write happen under a flag that
- * promises otherwise).
+ * (defaults to `process.cwd()` when omitted).
  *
  * Note: this parser does not validate options — a mistyped flag (e.g.
  * `-full`) would be treated as a positional here. `cli()` guards against
@@ -69,10 +67,22 @@ const KNOWN_FLAGS = new Set(['--dry-run']);
  */
 function parseArgs(argv) {
   const positional = argv.filter((a) => !a.startsWith('--'));
-  const dryRun = argv.includes('--dry-run');
   const verb = positional[0];
   const target = positional[1] !== undefined ? positional[1] : process.cwd();
-  return { verb, target, dryRun };
+  return { verb, target };
+}
+
+/**
+ * Extracts `--tools=a,b` from argv (the last occurrence wins). Returns
+ * undefined when absent, else the raw comma-split values — validation
+ * against the allowlist happens in manifest.validateTools (see cli()).
+ */
+function parseToolsFlag(argv) {
+  const tokens = argv.filter((a) => a.startsWith(TOOLS_FLAG_PREFIX));
+  if (tokens.length === 0) {
+    return undefined;
+  }
+  return tokens[tokens.length - 1].slice(TOOLS_FLAG_PREFIX.length).split(',');
 }
 
 /**
@@ -84,7 +94,7 @@ function parseArgs(argv) {
  */
 function findUnknownOption(argv) {
   for (const a of argv) {
-    if (a.startsWith('-') && !KNOWN_FLAGS.has(a)) {
+    if (a.startsWith('-') && !KNOWN_FLAGS.has(a) && !a.startsWith(TOOLS_FLAG_PREFIX)) {
       return a;
     }
   }
@@ -159,31 +169,28 @@ function loadVerify() {
 }
 
 /**
- * Lazily loads the v0.7.1 -> redesign migration orchestrator (src/migrate.js,
- * landed in unit 4d-4). See lazyLoadModule() for the graceful-degrade
- * contract.
- */
-function loadMigrate() {
-  return lazyLoadModule('./migrate');
-}
-
-/**
  * `setup` verb handler: dispatches to the setup orchestrator (4b-6) when
  * present, otherwise prints a graceful placeholder. Returns an exit code.
  */
-function handleSetup(target) {
+function handleSetup(target, tools) {
   const s = loadSetup();
   if (!s) {
     console.log('readev-tools setup: orchestrator arrives in a later release');
     return 0;
   }
-  // s.run() returns a result OBJECT ({placed, pruned, failed, isBridge}),
+  // s.run() returns a result OBJECT ({placed, pruned, failed}),
   // never a number — bin/readev-tools.js assigns this handler's return value
   // straight to process.exitCode, which Node requires to be an integer.
   // Map the result to a numeric exit code here rather than passing the
   // object through. Null-safe: a stub/older run() that returns a bare object
   // without a `.failed` array must still yield 0, not throw.
-  const result = s.run(target);
+  let result;
+  try {
+    result = tools === undefined ? s.run(target) : s.run(target, { tools });
+  } catch (err) {
+    console.error(`readev-tools setup: ${err.message}`);
+    return 1;
+  }
   printSetupReport(result);
   return result && Array.isArray(result.failed) && result.failed.length > 0 ? 1 : 0;
 }
@@ -207,8 +214,13 @@ function printSetupReport(result) {
   const placed = typeof result.placed === 'number' ? result.placed : null;
   const pruned = Array.isArray(result.pruned) ? result.pruned : [];
   const failed = Array.isArray(result.failed) ? result.failed : [];
-  if (placed === null && pruned.length === 0 && failed.length === 0) {
+  const refused = Array.isArray(result.refused) ? result.refused : [];
+  const hasTargets = Array.isArray(result.tools) && typeof result.reason === 'string';
+  if (placed === null && pruned.length === 0 && failed.length === 0 && !hasTargets && refused.length === 0) {
     return;
+  }
+  if (hasTargets) {
+    console.log(`readev-tools setup: targets ${result.tools.join(', ')} (${result.reason})`);
   }
 
   const parts = [];
@@ -219,10 +231,12 @@ function printSetupReport(result) {
   if (failed.length > 0) {
     parts.push(`failed ${failed.length}`);
   }
-  const suffix = result.isBridge ? ' — first run on a legacy install' : '';
-  console.log(`readev-tools setup: ${parts.join(', ')}${suffix}`);
+  console.log(`readev-tools setup: ${parts.join(', ')}`);
   for (const relPath of pruned) {
     console.log(`  pruned  ${relPath}`);
+  }
+  for (const relPath of refused) {
+    console.log(`readev-tools setup: skipped (not removed): ${relPath} \u2014 not a path the installer owns or it is protected`);
   }
 }
 
@@ -255,45 +269,17 @@ function handleVerify(target) {
 }
 
 /**
- * Prints one readable line per `migrate.formatMigrateReport(result)` entry.
- */
-function printMigrateReport(migrateModule, result) {
-  for (const line of migrateModule.formatMigrateReport(result)) {
-    console.log(line);
-  }
-}
-
-/**
- * `migrate` verb handler: dispatches to the v0.7.1 -> redesign migration
- * orchestrator (4d-4) when present, otherwise prints a graceful placeholder.
- * Returns an exit code — 0 normally, 1 if the aggregate `failed` array is
- * non-empty (mirrors handleSetup's failed -> 1; a non-empty `skipped` or a
- * non-empty `findings` list is informational only and still returns 0).
- * Null-safe like handleSetup: a stub/older migrate() that returns a bare
- * object without a `.failed` array must still yield 0, not throw.
- */
-function handleMigrate(target, { dryRun } = {}) {
-  const m = loadMigrate();
-  if (!m) {
-    console.log('readev-tools migrate: orchestrator arrives in a later release');
-    return 0;
-  }
-  const result = m.migrate(target, { dryRun });
-  printMigrateReport(m, result);
-  return result && Array.isArray(result.failed) && result.failed.length > 0 ? 1 : 0;
-}
-
-/**
  * Builds the short usage/help text — shared by the stderr error path
  * (`printUsage`, below) and the stdout `--help` path in `cli()`, so the two
  * can never drift apart.
  */
 function usageText() {
   return [
-    'Usage: readev-tools <setup|verify|migrate> [target]',
+    'Usage: readev-tools <setup|verify> [target]',
     '  setup   [target]              place or refresh the toolkit (always writes)',
+    '          --tools=claude,agents  install targets: claude (.claude/skills), agents',
+    '                                 (.agents/skills) or both; saved for later runs',
     '  verify  [target]              read-only health check',
-    '  migrate [target] [--dry-run]  one-time v0.7.1 -> redesign bridge',
     '',
     '  -h, --help                    show this help and exit',
     '      --version                 show the installed version and exit',
@@ -321,9 +307,8 @@ const FULL_FLAG_HINT =
   '`/rea-init --full` inside your AI coding tool.';
 
 const DISPATCH = {
-  setup: (target) => handleSetup(target),
+  setup: (target, tools) => handleSetup(target, tools),
   verify: (target) => handleVerify(target),
-  migrate: (target, dryRun) => handleMigrate(target, { dryRun }),
 };
 
 /**
@@ -361,24 +346,23 @@ function cli(argv) {
     }
     return 1;
   }
-  const { verb, target, dryRun } = parseArgs(argv);
+  const { verb, target } = parseArgs(argv);
   const handler = DISPATCH[verb];
   if (!handler) {
     printUsage();
     return 1;
   }
-  // `--dry-run` is migrate's flag alone. It used to be accepted globally and
-  // then ignored, so `setup <target> --dry-run` performed a full, silent
-  // install — a flag that promises "change nothing" must never be absorbed
-  // by a verb that writes. Refuse rather than guess which one was meant.
-  if (dryRun && verb !== 'migrate') {
-    console.error(
-      `readev-tools: --dry-run is supported by the 'migrate' verb only; '${verb}' always writes.`
-    );
-    printUsage();
-    return 1;
+  let tools;
+  const rawTools = parseToolsFlag(argv);
+  if (rawTools !== undefined) {
+    try {
+      tools = manifest.validateTools(rawTools);
+    } catch (err) {
+      console.error(`readev-tools: ${err.message}`);
+      return 1;
+    }
   }
-  return handler(target, dryRun);
+  return handler(target, tools);
 }
 
 module.exports = {
