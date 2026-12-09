@@ -31,8 +31,8 @@
  *                               'agents'] }). Adding a host tool is a data
  *                               addition to place.js's LAYOUT.targets and
  *                               manifest.VALID_TOOLS.
- *   resolveTools({flag, saved}) - flag > saved > default; returns
- *                               { tools, reason }.
+ *   resolveTools({flag, saved, detected}) - flag > saved > detected >
+ *                               default; returns { tools, reason }.
  *   run(targetRoot, opts)    - opts: { tools, sourceRoot =
  *                               path.resolve(__dirname, '..') }. Runs the
  *                               full setup pipeline against targetRoot,
@@ -52,6 +52,7 @@ const manifest = require('./manifest.js');
 const { place } = require('./place.js');
 const { writeShims } = require('./shims.js');
 const { prune } = require('./prune.js');
+const { detectTools } = require('./detect.js');
 
 /**
  * The host-layout descriptor this orchestrator wires: `tools` is the default
@@ -65,17 +66,25 @@ const HOST_LAYOUT = { tools: [...manifest.VALID_TOOLS] };
  * flag, then the choice saved in the manifest, then the default (both
  * targets). Both the flag and the saved value are validated against the
  * allowlist (throws on an unknown value). Never reads stdin or prompts.
- * This is the one seam where auto-detection plugs in later.
+ * `detected` ({tools, signals}, from detect.js) sits between saved and the
+ * default; with no signals it falls through to the default.
  *
- * @param {{flag?: string[], saved?: string[]}} sources
- * @returns {{tools: string[], reason: 'flag'|'saved'|'default'}}
+ * @param {{flag?: string[], saved?: string[], detected?: {tools: string[], signals: string[]}}} sources
+ * @returns {{tools: string[], reason: string}} reason is `flag`, `saved`,
+ *   `detected: <signals>` or `default`.
  */
-function resolveTools({ flag, saved } = {}) {
+function resolveTools({ flag, saved, detected } = {}) {
   if (flag !== undefined) {
     return { tools: manifest.validateTools(flag), reason: 'flag' };
   }
   if (saved !== undefined) {
     return { tools: manifest.validateTools(saved), reason: 'saved' };
+  }
+  if (detected && detected.signals && detected.signals.length > 0) {
+    return {
+      tools: manifest.validateTools(detected.tools),
+      reason: `detected: ${detected.signals.join(', ')}`,
+    };
   }
   return { tools: manifest.validateTools(HOST_LAYOUT.tools), reason: 'default' };
 }
@@ -90,12 +99,15 @@ function resolveTools({ flag, saved } = {}) {
  * @param {object} [opts]
  * @param {string[]} [opts.tools] - the `--tools` choice (validated); when
  *   omitted the saved manifest choice, else the default, is used.
+ * @param {Function} [opts.detect] - `(hostRoot) => {tools, signals}`; only
+ *   consulted when there is neither a flag nor a saved choice. Injectable so
+ *   tests never depend on the real PATH.
  * @param {string} [opts.sourceRoot] - the readev-tools package root containing
  *   `templates/` and `core/`. Defaults to this package's own root; tests
  *   inject a fixture tree here.
  * @returns {{placed: number, pruned: string[], failed: string[]}}
  */
-function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools } = {}) {
+function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools, detect = detectTools } = {}) {
   targetRoot = path.resolve(targetRoot);
   sourceRoot = path.resolve(sourceRoot);
 
@@ -106,7 +118,13 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools } =
 
   // Resolve (and validate) the targets BEFORE any write, so an invalid
   // choice places nothing.
-  const resolved = resolveTools({ flag: tools, saved: preRun.tools });
+  const needsDetect = tools === undefined && preRun.tools === undefined;
+  const resolved = resolveTools({
+    flag: tools,
+    saved: preRun.tools,
+    detected: needsDetect ? detect(targetRoot) : undefined,
+  });
+  console.log(`readev-tools setup: targets ${resolved.tools.join(', ')} (${resolved.reason})`);
 
   // 2. Build a FRESH manifest for this run and place into it.
   const current = manifest.createEmptyManifest();
@@ -149,6 +167,8 @@ function run(targetRoot, { sourceRoot = path.resolve(__dirname, '..'), tools } =
     placed: currentOwned.length,
     pruned: pruneResult.deleted,
     failed: pruneResult.failed,
+    tools: resolved.tools,
+    reason: resolved.reason,
   };
 }
 
