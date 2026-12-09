@@ -1,6 +1,6 @@
 ---
 name: rea-init
-description: "Authors the project-specific sections of AGENTS.md (description, tech stack, architecture rules, file structure, commands) right after `npx readev-tools setup`; the agent may start it during an install the user requested. Use only when setup and verify have passed and AGENTS.md lacks those sections. Do not use for installing, GitHub/CI setup, or editing the managed block."
+description: "Authors the project-specific sections of AGENTS.md (description, tech stack, architecture rules, file structure, commands). Runs at the end of an install the user requested on a project that already has code (the agent may start it there), or after rea-grill on a new project. Use only when setup and verify have passed and AGENTS.md lacks those sections. Do not use for installing, GitHub/CI setup, or editing the managed block."
 ---
 
 Principles: D, K, L (`core/principles.md`)
@@ -38,15 +38,24 @@ reconciles drift.
 
 ## Step 1 — Classify project state
 
-Check whether `AGENTS.md` exists at the project root, whether code files exist (look for the
-project's own manifest/config files and source files across common extensions), and what the tech
-stack is.
+Check whether `AGENTS.md` has project-specific content outside the managed markers, whether the
+project has code (the test below), and what the tech stack is. That `AGENTS.md` exists proves
+nothing: setup always writes it.
+
+**The "no code yet" test.** List the project's files, ignoring:
+
+- readev-tools' own output: `.rea/`, `core/` (only the three files from Step 0; anything else there
+  is the project's), `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`
+- `.git`, `.gitignore`, and README and LICENSE files
+
+If no source file (any common extension) and no manifest file (`package.json`, `pyproject.toml`,
+`go.mod` and the like) is left, the project has no code yet. Otherwise it has code.
 
 | State | Condition | Action |
 |---|---|---|
-| **Brownfield** | `AGENTS.md` exists | Audit it — Step 1B |
-| **Undocumented** | No `AGENTS.md`, but code files exist | Explore and draft — Step 1C |
-| **Greenfield** | No `AGENTS.md`, project empty or only config files (`.git`, `.gitignore`, `README.md`) | Ask the human — Step 2 |
+| **Brownfield** | `AGENTS.md` has project-specific content outside the managed markers | Audit it — Step 1B |
+| **Undocumented** | No such content, but the project has code | Explore and draft — Step 1C |
+| **Greenfield** | No such content, and no code yet | Ask the human — Step 2 |
 
 ## Step 1B — Brownfield: audit AGENTS.md
 
