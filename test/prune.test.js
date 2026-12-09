@@ -419,8 +419,8 @@ test('FIX4: a delete failure on one candidate does not abort a subsequent good c
   const fsModule = require('node:fs');
   const originalUnlinkSync = fsModule.unlinkSync;
   try {
-    const goodAbs = writeFile(targetRoot, 'core/good-file.md');
-    const badAbs = writeFile(targetRoot, 'core/bad-file.md');
+    const goodAbs = writeFile(targetRoot, '.claude/skills/x/good-file.md');
+    const badAbs = writeFile(targetRoot, '.claude/skills/x/bad-file.md');
     const badAbsResolved = path.resolve(badAbs);
 
     fsModule.unlinkSync = (targetPath) => {
@@ -434,14 +434,14 @@ test('FIX4: a delete failure on one candidate does not abort a subsequent good c
 
     const result = prune({
       targetRoot,
-      previouslyOwned: ['core/bad-file.md', 'core/good-file.md'],
+      previouslyOwned: ['.claude/skills/x/bad-file.md', '.claude/skills/x/good-file.md'],
       currentOwned: [],
     });
 
     assert.equal(fs.existsSync(goodAbs), false, 'the good candidate must still be deleted despite the bad one failing');
     assert.equal(fs.existsSync(badAbs), true, 'the failing candidate is left on disk, not force-removed some other way');
-    assert.deepEqual(result.deleted, ['core/good-file.md']);
-    assert.deepEqual(result.failed, ['core/bad-file.md']);
+    assert.deepEqual(result.deleted, ['.claude/skills/x/good-file.md']);
+    assert.deepEqual(result.failed, ['.claude/skills/x/bad-file.md']);
   } finally {
     fsModule.unlinkSync = originalUnlinkSync;
     fs.rmSync(targetRoot, { recursive: true, force: true });
@@ -680,17 +680,20 @@ test('a manifest owning paths outside installer prefixes (.env, notes/todo.md, .
     const env = writeFile(targetRoot, '.env');
     const todo = writeFile(targetRoot, 'notes/todo.md');
     const hook = writeFile(targetRoot, '.git/hooks/pre-push');
-    const owned = writeFile(targetRoot, 'core/old.md');
+    // core/ is flat and shared with the host: only the exact files the package
+    // ships there are ownable, never a host's own core/ file.
+    const hostCore = writeFile(targetRoot, 'core/secrets.txt');
+    const owned = writeFile(targetRoot, 'core/craft-checklist.md');
     const result = prune({
       targetRoot,
-      previouslyOwned: ['.env', 'notes/todo.md', '.git/hooks/pre-push', 'core/old.md'],
+      previouslyOwned: ['.env', 'notes/todo.md', '.git/hooks/pre-push', 'core/secrets.txt', 'core/craft-checklist.md'],
       currentOwned: [],
     });
-    for (const f of [env, todo, hook]) {
+    for (const f of [env, todo, hook, hostCore]) {
       assert.equal(fs.existsSync(f), true, `${f} must survive`);
     }
-    assert.deepEqual(result.refused.sort(), ['.env', '.git/hooks/pre-push', 'notes/todo.md']);
-    assert.deepEqual(result.deleted, ['core/old.md']);
+    assert.deepEqual(result.refused.sort(), ['.env', '.git/hooks/pre-push', 'core/secrets.txt', 'notes/todo.md']);
+    assert.deepEqual(result.deleted, ['core/craft-checklist.md']);
     assert.equal(fs.existsSync(owned), false);
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });

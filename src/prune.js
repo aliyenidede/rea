@@ -23,7 +23,7 @@
  *   - a containment check (isInsideRoot) that refuses any path resolving
  *     outside — or equal to — the target project root (../escape, an
  *     absolute path)
- *   - an allowlist (OWNED_PREFIXES, derived from place.LAYOUT + the 0.1.x
+ *   - an allowlist (OWNED_PREFIXES + OWNED_EXACT_FILES, derived from place.LAYOUT + the 0.1.x
  *     legacy dirs) that refuses anything the installer could never have placed
  *   - a real-path containment check that refuses a symlink/junction under
  *     targetRoot which resolves outside it (CWE-59)
@@ -154,22 +154,47 @@ function isProtectedOrAncestor(relPath) {
  */
 const LEGACY_OWNED_PREFIXES = ['.claude/commands/', '.claude/agents/'];
 
+const PACKAGE_ROOT = path.join(__dirname, '..');
+
 /**
- * Directory prefixes the installer can ever own, derived from place.LAYOUT
- * (shared dests such as `core/`, every target's skills dest) plus the legacy
- * 0.1.x dirs. The `.rea/` scaffold READMEs live under the deny-listed typed
- * memory dirs and are never prunable, so `.rea/` needs no entry here.
- * A manifest naming anything outside these is hostile or corrupt: refused.
+ * Directory prefixes the installer can ever own, derived from place.LAYOUT:
+ * every recursive dest (each target's skills dir, which is tool-owned) plus
+ * the legacy 0.1.x dirs. The `.rea/` scaffold READMEs live under the
+ * deny-listed typed memory dirs and are never prunable, so `.rea/` needs no
+ * entry here.
  */
 const OWNED_PREFIXES = [
-  ...LAYOUT.shared.dirs.map((spec) => `${spec.destDir}/`),
+  ...LAYOUT.shared.dirs.filter((spec) => spec.recursive).map((spec) => `${spec.destDir}/`),
   ...Object.values(LAYOUT.targets).map((spec) => `${spec.destDir}/`),
   ...LEGACY_OWNED_PREFIXES,
 ];
 
-/** True if `canonicalRel` sits under a prefix the installer can own. */
+/**
+ * Exact files the installer can own in a flat shared dest such as `core/`.
+ * A host may keep its own unrelated files in a dir of that name, so only the
+ * file names this package ships there are ownable, never the whole dir.
+ */
+const OWNED_EXACT_FILES = new Set(
+  LAYOUT.shared.dirs
+    .filter((spec) => !spec.recursive)
+    .flatMap((spec) => {
+      const exclude = new Set(spec.exclude || []);
+      return fs
+        .readdirSync(path.join(PACKAGE_ROOT, spec.srcDir), { withFileTypes: true })
+        .filter((entry) => entry.isFile() && !exclude.has(entry.name))
+        .map((entry) => `${spec.destDir}/${entry.name}`);
+    })
+);
+
+/**
+ * True if `canonicalRel` is a file the installer can own. A manifest naming
+ * anything else is hostile or corrupt: refused.
+ */
 function isInstallerOwnable(canonicalRel) {
-  return OWNED_PREFIXES.some((prefix) => `${canonicalRel}/`.startsWith(prefix));
+  return (
+    OWNED_EXACT_FILES.has(canonicalRel) ||
+    OWNED_PREFIXES.some((prefix) => `${canonicalRel}/`.startsWith(prefix))
+  );
 }
 
 function linkResolvesToDirectory(absPath) {
