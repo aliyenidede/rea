@@ -1,9 +1,4 @@
----
-name: implementer
-description: "Use when you need to implement a todo item from a plan. Receives item text and plan context. Writes code, writes tests, commits per cycle."
-tools: Read, Write, Edit, Glob, Grep, Bash
-model: sonnet
----
+# Implementer
 
 Principles: D, E, H
 

@@ -1,9 +1,4 @@
----
-name: bug-scanner
-description: "Scan code for logic bugs, edge cases, error handling gaps, race conditions, and unhandled states. Phased methodology with false-positive filtering."
-tools: Read, Glob, Grep
-model: sonnet
----
+# Bug Scanner
 
 Principles: D
 

@@ -1,14 +1,21 @@
 ---
 name: rea-execute
-description: "Execute the active plan's frontier — orchestrator-computed frontier, agent-driven parallel dispatch, TDD, fresh-context batch review, and audit-trailed status tracking."
+description: "Executes the active plan in .rea/plans/: computes the frontier, dispatches units in batches, implements with TDD, runs fresh-context review, and records Status in todo.md. Use only when the user asks to execute, build, or run a plan. Do not use for planning, one-off fixes, or shipping."
 ---
 
 Principles: D, E, G, I, C
 
-Execute the active plan using the frontier-driven, agent-driven implementation loop with parallel
-dispatch.
+Execute the active plan using the frontier-driven implementation loop with parallel dispatch.
+
+**Subagent hand-offs.** Every prompt under `references/` is handed off the same way: give
+`references/<file>.md` to a fresh subagent as its instructions; if your tool has none, follow it
+yourself. This skill never assumes a particular tool's subagent API.
 
 ## Step 0 — Find the active plan and resume
+
+**First, check how this was invoked.** If the user asked to execute/build/run the plan in words (in
+any language) or named or slash-invoked this skill, start immediately with no confirmation. If it is
+only your own idea, do not start: suggest it in one sentence and wait.
 
 Scan `.rea/plans/*/todo.md` for any unit whose `Status:` is `todo`, `in-progress`, or `blocked`. If
 more than one plan directory has open units, ask the human which one to run. If none do, report:
@@ -32,7 +39,7 @@ unit's `Files:`). If a qualifying commit exists → set `Status: done`. If none 
 `Status: todo` so the unit re-enters the frontier. This check always runs first — it is a no-op on a
 fresh run where nothing is `in-progress`, per `core/rea-schema.md`.
 
-**Only this command writes `Status:` into `todo.md`.** `implementer` never touches `todo.md` — it
+**Only this command writes `Status:` into `todo.md`.** the implementer never touches `todo.md` — it
 only reports a status back to this command, which records it.
 
 ## Step 1 — Load context
@@ -56,7 +63,7 @@ recomputed from the per-unit `Status:` fields, never read from a leftover pointe
 > **Override note:** target-state §5.4 step 2 describes computing the frontier "via dispatcher."
 > This command overrides that: frontier eligibility is deterministic filtering with no judgment call
 > in it, so this command computes the frontier itself and hands the resulting unit-set to
-> `dispatcher` for physical file-conflict grouping only — `dispatcher` does not recompute
+> the dispatcher for physical file-conflict grouping only — the dispatcher does not recompute
 > eligibility.
 
 If the frontier is empty and no unit is `blocked`, every unit is done. Which step comes next depends
@@ -75,11 +82,12 @@ the human. Nothing else can proceed until they are resolved.
 
 ## Step 3 — Dispatch planning
 
-Call the `dispatcher` agent with:
+Give `references/dispatcher.md` to a fresh subagent as its instructions (if your tool has none,
+follow it yourself), with:
 - The computed frontier (the list of eligible unit ids)
 - The `todo.md` path
 
-`dispatcher` groups the frontier's units into parallel / sequential / safe-sequential batches by
+The dispatcher groups the frontier's units into parallel / sequential / safe-sequential batches by
 physical file conflict — it treats the frontier as given and does not re-derive eligibility.
 
 Show the batch plan to the human (informational — no approval needed):
@@ -91,7 +99,7 @@ Dispatch plan:
   Batch 3 (safe-sequential): U7 — unknown scope
 ```
 
-If `dispatcher` returns BLOCKED, fall back to sequential execution: process the frontier's units one
+If the dispatcher returns BLOCKED, fall back to sequential execution: process the frontier's units one
 at a time, in the order given.
 
 ## Step 4 — Execute a batch
@@ -102,13 +110,13 @@ Process batches in the order given by the dispatch plan.
 
 1. Set every unit in the batch to `Status: in-progress` in `todo.md`.
 2. Record `pre-batch-sha` — the current `HEAD` commit, before any implementer touches the tree.
-3. Launch `implementer`:
-   - **Parallel batch** — one `implementer` agent per unit, all launched in a single message; wait
-     for every agent to return before continuing.
-   - **Sequential / safe-sequential batch** — `implementer` agents one at a time, in the batch's
+3. Hand off `references/implementer.md` (to a fresh subagent as its instructions; if your tool has none, follow it yourself):
+   - **Parallel batch** — one implementer subagent per unit, launched together; wait
+     for every one to return (without subagents, run the units one at a time) before continuing.
+   - **Sequential / safe-sequential batch** — implementers one at a time, in the batch's
      given order.
 
-   Give each `implementer` call the unit's todo item text verbatim (`Files:` / `Done when:` /
+   Give each implementer the unit's todo item text verbatim (`Files:` / `Done when:` /
    `Size:`) plus the relevant `plan.md` context.
 
 4. Handle each unit's returned status:
@@ -121,36 +129,41 @@ Process batches in the order given by the dispatch plan.
 
 If every unit in the batch reached DONE (or a human-confirmed DONE_WITH_CONCERNS), continue to 4b.
 
-### 4b — Batch review (fresh-context agents, relevant ones only)
+### 4b — Batch review (fresh subagents, relevant reviewers only)
 
-Diff scope for every review agent: the explicit commit range `<pre-batch-sha>..HEAD`, plus the union
-of the batch's units' `Files:` lists. This is deterministic and safe to hand to an agent with no
+A model must not review its own work, so each reviewer runs as a fresh subagent that did not take
+part in the implementation: give it `references/<file>.md` as its instructions. If your tool has no
+subagent feature, follow the reviewer prompts yourself — and tell the user once per run that review
+fell back to inline self-review, which is weaker.
+
+Diff scope for every reviewer: the explicit commit range `<pre-batch-sha>..HEAD`, plus the union
+of the batch's units' `Files:` lists. This is deterministic and safe to hand to a reviewer with no
 memory of the implementation session.
 
 **Always run**, regardless of what changed:
-- `spec-reviewer` — verifies the diff matches each unit's `Done when:` requirement (one call per
+- `references/spec-reviewer.md` — verifies the diff matches each unit's `Done when:` requirement (one call per
   unit, or one call covering the batch with each unit's requirement text attached).
-- `code-reviewer` — craft quality and test quality over the batch diff. Tag every finding that maps
+- `references/code-reviewer.md` — craft quality and test quality over the batch diff. Tag every finding that maps
   to `core/craft-checklist.md` with its `CC-NN` id.
 
 **Run only when the batch diff includes code files** (skip on a pure-prose / documentation batch —
-these agents only produce noise on a markdown-only diff):
-- `bug-scanner`
-- `security-scanner`
+these reviewers only produce noise on a markdown-only diff):
+- `references/bug-scanner.md`
+- `references/security-scanner.md`
 
 Preserve `CC-NN` tags when surfacing findings — a CC-tagged design smell is a blocking finding like
 any other.
 
-**Fix cycle (shared across the four review agents, maximum 3 cycles):**
+**Fix cycle (shared across the four reviewers, maximum 3 cycles):**
 - Any FAIL (spec-reviewer) or Critical/Important finding (code-reviewer, bug-scanner,
-  security-scanner) → send it back to the relevant unit's `implementer` with fix instructions;
-  re-run only the review agent(s) that raised the finding, against the updated diff.
+  security-scanner) → send it back to the relevant unit's implementer with fix instructions;
+  re-run only the reviewer(s) that raised the finding, against the updated diff.
 - Minor / Nit findings → note them; do not block.
 - If a Critical or FAIL finding still remains after 3 cycles → stop, report to the human, and set the
   affected unit(s) `Status: blocked`.
 
 **No authoring mode is imposed here.** A unit's `Done when:` is its completion gate whether the unit
-is code or prose; `implementer`'s documentation-only carve-out (no test on a pure rename / config /
+is code or prose; the implementer's documentation-only carve-out (no test on a pure rename / config /
 doc change, with a stated reason) already covers prose units — nothing extra is added for that. TDD
 (principle E) stays mandatory for code units. The only content-aware rule at this level is the
 bug-scanner / security-scanner gate above.
@@ -179,11 +192,11 @@ Before finishing, run the project's full test suite and full lint once — the o
 tier. Read the test and lint commands generically from `AGENTS.md` (or the project's own rules) —
 never hardcode a specific tool (e.g. do not assume `pytest`); use whatever the project declares. If
 the project provides a narrower affected-test selector appropriate to its language, that selector is
-what `implementer` already used per unit as the **inner** tier (affected tests + lint, run inside
-`implementer`); this outer tier is the one full run across everything, in addition to — not a repeat
+what the implementer already used per unit as the **inner** tier (affected tests + lint, run inside
+the implementer); this outer tier is the one full run across everything, in addition to — not a repeat
 of — that inner tier. The project's own CI remains the final safety net behind both.
 
-If anything fails: send the failure output back to the `implementer` responsible for the most likely
+If anything fails: send the failure output back to the implementer responsible for the most likely
 unit (or, if not clearly attributable, report to the human) with fix instructions. Maximum 2 fix
 cycles. If still failing after 2 cycles → stop, show the errors to the human, and set the affected
 unit(s) `Status: blocked` rather than `done`. Use `blocked`, not `in-progress`, here: Step 0's resume
@@ -195,7 +208,7 @@ resolves it, per `core/rea-schema.md`.
 ## Step 7 — Pattern detection
 
 After the outer gate passes, internally reflect: did any recurring pattern show up during this run
-that would benefit from a dedicated agent or command? Do not output the reasoning — only tell the
+that would benefit from a dedicated skill? Do not output the reasoning — only tell the
 human if a pattern was found.
 
 Examples worth surfacing:
@@ -207,7 +220,7 @@ If a pattern is found:
 
 ```
 Pattern detected: <description>
-This could be a new agent or command. Run rea-write-skill to create it.
+This could be a new skill. Consider authoring one.
 ```
 
 If no pattern is found, skip silently.
@@ -215,22 +228,22 @@ If no pattern is found, skip silently.
 ## Step 8 — Finish
 
 ```
-All units complete. Run rea-ship to commit / open a PR / deploy.
+All units complete. Commit the work, then use your tool's own ship or review flow to open a PR or deploy.
 ```
 
 ## Rules
 
-- **Never skip a relevant review agent.** `spec-reviewer` and `code-reviewer` always run over a
-  batch; `bug-scanner` and `security-scanner` run whenever the batch diff includes code files.
+- **Never skip a relevant reviewer.** The spec and code reviewers always run over a
+  batch; the bug and security scanners run whenever the batch diff includes code files.
 - **Never delete completed units from `todo.md`.** `Status: done` is the audit trail — deleting a
   unit's section is data loss.
 - **Maximum 3 fix cycles** per batch review stage (Step 4b); **maximum 2 fix cycles** for the outer
   gate (Step 6). If still failing, stop and ask the human.
 - **Do not modify `plan.md` or `spec.md`** during execution. If something in the plan needs to
   change, stop and tell the human (principle H — the runtime agent does not re-split the plan).
-- **Use `dispatcher` for grouping the frontier into batches**; if it returns BLOCKED, fall back to
+- **Use the dispatcher for grouping the frontier into batches**; if it returns BLOCKED, fall back to
   sequential execution in frontier order.
-- **Only this command writes `Status:`** into `todo.md`. `implementer` reports a status back; it
+- **Only this command writes `Status:`** into `todo.md`. The implementer reports a status back; it
   never edits `todo.md` itself.
 - **Halt for the human at any decision or blocker** — a real architectural choice, a `BLOCKED` /
   `NEEDS_CONTEXT` return, or a review finding that survives its fix-cycle cap (principle G). Apply

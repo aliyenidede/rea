@@ -1,9 +1,4 @@
----
-name: security-scanner
-description: "Scan code for security vulnerabilities — injection, auth bypass, data exposure. Phased methodology with confidence scoring and false-positive filtering."
-tools: Read, Glob, Grep
-model: sonnet
----
+# Security Scanner
 
 Principles: D
 
