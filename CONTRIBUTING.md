@@ -9,7 +9,7 @@ readev-tools is an npx installer: `src/` places files into a host project, and `
 git clone https://github.com/aliyenidede/rea.git
 cd rea
 # nothing to install for the installer itself — zero runtime deps, and tests use node:test
-# (built into Node >=18), so npm test works with no npm install step
+# (built into Node >=20), so npm test works with no npm install step
 ```
 
 Requires Node.js **>=20** (see `engines` in `package.json`).

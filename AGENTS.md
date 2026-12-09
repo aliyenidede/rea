@@ -99,8 +99,9 @@ under `docs/decisions/` are the durable public record of what was decided and wh
    closed a CWE-59 symlink-escape class. A new write, move, or delete path that bypasses it is a
    security regression, not a style issue (see
    [docs/decisions/0002-safe-path-hardening.md](docs/decisions/0002-safe-path-hardening.md)). Prune
-   additionally enforces an allowlist: only paths under the installer's skills dirs and its shipped
-   `core/` files can ever be deleted.
+   additionally enforces an allowlist: only paths under the installer's skills dirs, its shipped
+   `core/` files and the retired 0.1.x `.claude/commands/` / `.claude/agents/` dirs can ever be
+   deleted.
 
 5. **Skills are building blocks** — each skill works on its own and orchestrates others only by
    name. Reviewer and implementer prompts live in a skill's `references/` and are handed to the

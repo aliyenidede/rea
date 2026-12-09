@@ -17,8 +17,9 @@ issue.
    never over real notes).
 2. **Shims**: writes `AGENTS.md` and `CLAUDE.md` inside managed regions (see the next question).
 3. **Prune**: deletes files a previous `setup` placed that the current run no longer owns, and
-   removes skill directories that are left empty. Only paths under the installer's own skills dirs
-   and shipped `core/` files are ever eligible.
+   removes skill directories that are left empty. Only paths under the installer's own skills dirs,
+   shipped `core/` files and the retired 0.1.x `.claude/commands/` / `.claude/agents/` dirs are
+   ever eligible.
 4. **Manifest**: records every owned file and region, plus your `tools` choice, in
    `.rea/.rea-manifest.json`, which the next `setup` and `verify` read back.
 
