@@ -5,9 +5,9 @@ every command in the root of the user's project, not in a clone of the readev-to
 
 ## 1. Check which AI coding tools are in use
 
-If `.rea/.rea-manifest.json` exists and has a `tools` value, this is a re-install and that value is the
-saved target. Skip the rest of this step: the directories below may be left over from the earlier
-install, so they prove nothing.
+If `.rea/.rea-manifest.json` exists and has a `tools` value, this is a re-install and that value is
+the saved target. Skip the rest of this step and go to **Re-install** in step 2: the directories below
+may be left over from the earlier install, so they prove nothing.
 
 Otherwise, start with the tool you are running in. If it is one of the four named below, it counts as
 found even if the commands miss it. Then look for others:
@@ -32,7 +32,7 @@ Each target is one skills directory:
 
 OpenCode and omp read both, so installing both when one is enough shows them every skill twice.
 
-On a re-install, propose the saved target. Otherwise use the first rule that matches:
+**First install.** Use the first rule that matches:
 
 1. None of the four tools and no `.agents/`: do not choose. Ask the user which AI coding tools they
    use on this project, then apply rules 2-4 to the answer.
@@ -43,8 +43,13 @@ On a re-install, propose the saved target. Otherwise use the first rule that mat
 Tell the user what you found, which target you chose and why, and ask one question to confirm it: "Is
 that right, or do you use another AI coding tool on this project, for example on another machine?"
 Wait for the answer. It overrides what you found: add any tool the user names, drop any tool they say
-they do not use here, and apply the rules again. On a re-install, keep the saved target unless the
-user asks for a change; then apply the rules to the tools they name.
+they do not use here, and apply the rules again.
+
+**Re-install.** Propose the saved target and ask the user to confirm it. If the tool you are running in
+does not read that target's directory, say so and propose `--tools=claude,agents` instead. If the user
+wants a change, ask for every AI coding tool they use on this project, including the ones already set
+up, and apply rules 2-4 to that full list, ignoring existing directories. `setup` deletes the skills
+of a target you leave out.
 
 If a tool is not one of the four, including the one you are running in, check its documentation for
 the skills directory it reads:
@@ -52,8 +57,9 @@ the skills directory it reads:
 - Only `.agents/skills/`: treat it as Codex.
 - Only `.claude/skills/`: treat it as Claude Code.
 - Both: treat it as OpenCode.
-- Neither: it cannot load the skills. Tell the user it only gets `AGENTS.md` and `.rea/`, and leave it
-  out of the rules.
+- Neither: it cannot load the skills. Tell the user, and leave it out of the rules. If no other tool
+  is left, ask whether to install anyway with `--tools=agents`, for `AGENTS.md` and `.rea/` only, or
+  to stop.
 
 If you are still unsure, ask. Never install both targets as a guess.
 
