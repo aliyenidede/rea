@@ -45,16 +45,23 @@ Then it runs `setup` and `verify`. You never need a terminal. What comes next de
 If you prefer to do it by hand:
 
 ```bash
-npx readev-tools@latest setup . --tools=claude   # or agents, or claude,agents
-npx readev-tools@latest verify .                 # read-only health check
+npx readev-tools@latest setup . --tools=<target>
+npx readev-tools@latest verify .   # read-only health check
 ```
+
+| You use | `<target>` |
+|---|---|
+| Claude Code, with or without OpenCode or omp | `claude` |
+| Codex, OpenCode or omp, without Claude Code | `agents` |
+| Claude Code and Codex | `claude,agents` |
 
 Then restart your tool and run `rea-init` if the project has code, or `rea-grill` first if it does
 not. To run a skill: `/rea-grill` in Claude Code, `$rea-grill` in Codex, `@rea-grill` in OpenCode,
 `/skill:rea-grill` in omp. The other skills follow the same pattern.
 
 `--tools` picks where skills land: `claude` writes `.claude/skills/`, `agents` writes
-`.agents/skills/`. The choice is saved in `.rea/.rea-manifest.json` and reused on re-run. Without the
+`.agents/skills/`. The choice is saved in `.rea/.rea-manifest.json` and reused on re-run. Passing a
+different `--tools` replaces it, and `setup` removes the skills of a target you leave out. Without the
 flag or a saved choice, `setup` detects your tools from `PATH` and project folders. If it finds none,
 it writes nothing, exits 1 and asks for `--tools`, so pass the flag in CI and other unattended runs.
 `setup` never prompts, so it works from a non-interactive agent shell.

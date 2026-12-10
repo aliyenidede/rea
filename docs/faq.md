@@ -70,8 +70,9 @@ choice, not a rule the installer enforces.
 
 ## How do I update, or re-run setup?
 
-`npx readev-tools@latest setup <project>` again. It's the same command for the first install and every
-update, and it is idempotent. It re-places owned files at the current version, prunes anything
+Run `npx readev-tools@latest setup <project>` again. It reuses the saved `--tools` choice. If
+`.rea/.rea-manifest.json` is missing, for example in a fresh clone of a repo that gitignores `.rea/`,
+pass `--tools` as on the first install. Re-running is idempotent. It re-places owned files at the current version, prunes anything
 retired since your last run, and leaves content outside the managed markers untouched. Restart your
 tool afterwards so it reloads the skills.
 
@@ -128,9 +129,6 @@ When to run it depends on whether the project has code:
 - **New project, no code yet:** after `rea-grill`. With no code to read, `rea-init` asks you for the
   stack, the architecture rules and the commands, and the grill is where you work those out. The
   order is install, restart the tool, `rea-grill`, `rea-init`, `rea-plan`, `rea-execute`.
-
-A project has no code yet when it holds no source file and no manifest file such as `package.json`.
-A README, a LICENSE and the files `setup` writes do not count.
 
 ## What are the requirements?
 
