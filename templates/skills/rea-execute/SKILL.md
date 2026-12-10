@@ -129,7 +129,7 @@ Process batches in the order given by the dispatch plan.
 
 If every unit in the batch reached DONE (or a human-confirmed DONE_WITH_CONCERNS), continue to 4b.
 
-### 4b — Batch review (fresh subagents, relevant reviewers only)
+### 4b — Batch review (fresh subagents)
 
 A model must not review its own work, so each reviewer runs as a fresh subagent that did not take
 part in the implementation: give it `references/<file>.md` as its instructions. If your tool has no
@@ -140,33 +140,58 @@ Diff scope for every reviewer: the explicit commit range `<pre-batch-sha>..HEAD`
 of the batch's units' `Files:` lists. This is deterministic and safe to hand to a reviewer with no
 memory of the implementation session.
 
-**Always run**, regardless of what changed:
+**Batch kind.** A batch is **prose-only** when every changed file is documentation or prompt text.
+Anything else in the diff (source, tests, scripts, config) makes it a **code batch**.
+
+**Review mode.** Use **combined** by default. Use **thorough** when the user asks for it in words, in
+any language ("thorough review", "use all four reviewers"); it then holds for the rest of the run. Do
+not switch to it on your own.
+
+**Combined mode** — one reviewer reads the diff once. Run `references/combined-reviewer.md` once per
+batch, for both batch kinds. Give it the diff scope, each unit's todo text verbatim, the batch kind
+and, on a code batch, the security input set by the test below.
+
+On a code batch, read the diff's added and removed lines outside test files and ask whether any of
+them:
+- **changes the filesystem** — creates, writes, moves, links, deletes or changes permissions of a
+  file or directory, or decides which path such a call gets or whether it runs;
+- **handles auth** — checks identity, role, permission or ownership, or handles a password, session,
+  token or key;
+- **parses input** — turns data from outside the program (arguments, environment, request, file
+  content, network response) into values the code acts on.
+
+Any yes, or you cannot tell → also run `references/security-scanner.md`, and give the combined
+reviewer `Security: separate pass` so it leaves its own security checklist out. All no → give it
+`Security: checklist` and run no separate scanner.
+
+**Thorough mode** — separate reviewers, each with its own read of the diff. Always run:
 - `references/spec-reviewer.md` — verifies the diff matches each unit's `Done when:` requirement (one call per
   unit, or one call covering the batch with each unit's requirement text attached).
 - `references/code-reviewer.md` — craft quality and test quality over the batch diff. Tag every finding that maps
   to `core/craft-checklist.md` with its `CC-NN` id.
 
-**Run only when the batch diff includes code files** (skip on a pure-prose / documentation batch —
-these reviewers only produce noise on a markdown-only diff):
+On a code batch, also run these two (they only produce noise on a prose-only batch):
 - `references/bug-scanner.md`
 - `references/security-scanner.md`
 
 Preserve `CC-NN` tags when surfacing findings — a CC-tagged design smell is a blocking finding like
 any other.
 
-**Fix cycle (shared across the four reviewers, maximum 3 cycles):**
-- Any FAIL (spec-reviewer) or Critical/Important finding (code-reviewer, bug-scanner,
-  security-scanner) → send it back to the relevant unit's implementer with fix instructions;
-  re-run only the reviewer(s) that raised the finding, against the updated diff.
-- Minor / Nit findings → note them; do not block.
+**Fix cycle (both modes, shared across the batch's reviewers, maximum 3 cycles):**
+- Any spec FAIL or Critical/Important finding → send it back to the relevant unit's implementer with
+  fix instructions; re-run only the reviewer(s) that raised the finding, against the updated diff and
+  with the finding attached. The scanners name their tiers differently: `bug-scanner`'s Likely and
+  `security-scanner`'s High and Medium count as Important, Suspicious counts as Minor.
+- Minor / Nit findings → never a fix cycle. Apply the small, safe ones yourself, re-run the affected
+  tests if code changed, and commit; defer the rest with a note in the batch progress report.
 - If a Critical or FAIL finding still remains after 3 cycles → stop, report to the human, and set the
   affected unit(s) `Status: blocked`.
 
 **No authoring mode is imposed here.** A unit's `Done when:` is its completion gate whether the unit
 is code or prose; the implementer's documentation-only carve-out (no test on a pure rename / config /
 doc change, with a stated reason) already covers prose units — nothing extra is added for that. TDD
-(principle E) stays mandatory for code units. The only content-aware rule at this level is the
-bug-scanner / security-scanner gate above.
+(principle E) stays mandatory for code units. The only content-aware rules at this level are the
+batch kind and the security test above.
 
 ### 4c — Mark the batch complete
 
@@ -233,8 +258,10 @@ All units complete. Commit the work, then use your tool's own ship or review flo
 
 ## Rules
 
-- **Never skip a relevant reviewer.** The spec and code reviewers always run over a
-  batch; the bug and security scanners run whenever the batch diff includes code files.
+- **Never skip the review of a batch.** In combined mode (the default) the combined reviewer runs over
+  every batch, and the security scanner joins it when Step 4b's security test says so. In thorough
+  mode the spec and code reviewers run over every batch, and the bug and security scanners over every
+  code batch.
 - **Never delete completed units from `todo.md`.** `Status: done` is the audit trail — deleting a
   unit's section is data loss.
 - **Maximum 3 fix cycles** per batch review stage (Step 4b); **maximum 2 fix cycles** for the outer
