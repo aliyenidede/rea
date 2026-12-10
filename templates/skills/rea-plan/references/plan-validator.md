@@ -37,39 +37,39 @@ For **every file in the file inventory**:
 For **every unit in the unit inventory**:
 - Does its title or scope comply with or contradict a stated rule?
 
-Report format:
+Report format (the paths are examples only):
 ```
 Rules Check:
 - [PASS] file X — no applicable rules
-- [FAIL] file Y — rule "Z" says it should be in packages/shared/, todo puts it in apps/web/lib/
+- [FAIL] file Y — rule "Z" says it should be in lib/shared/, todo puts it in lib/orders/
 - [WARN] unit U4 — no explicit rule, but conflicts with pattern P
 ```
 
 ### 3. Architecture Placement Check
 
 **Step A — Map the actual project structure:**
-Before checking placement, glob the project to understand its real directory layout. Run `Glob` on key patterns (`**/src/**`, `**/lib/**`, `**/packages/**`, `**/apps/**`) and build a picture of where code actually lives. Do NOT rely solely on the root instruction file's description — the filesystem is the source of truth.
+Before checking placement, list the project's directories and files to understand its real layout, and build a picture of where code actually lives. Do not expect any particular directory to exist. Do NOT rely solely on the root instruction file's description — the filesystem is the source of truth.
 
 **Step B — Compare planned paths against actual structure:**
 For each file in the inventory (sourced from `todo.md`'s `Files:` field):
 - Does the planned path match the project's existing directory conventions?
-- If a unit puts a file in `src/billing/credits.ts` but the project has no `src/billing/` and similar code lives in `lib/billing/` → **[FAIL]**
+- If a unit puts a file in a directory the project does not have, and similar code lives elsewhere → **[FAIL]** (example: the unit says `src/billing/credits.ts`, the project has no `src/billing/`, and billing code lives in `lib/billing/`)
 - If a unit creates a new directory, is the naming consistent with existing sibling directories?
 - If the file already exists at a different path, flag the conflict
 
 **Step C — Cross-consumer placement:**
-- **Used by multiple apps** (web + worker, or web + any other consumer) → must be in `packages/*/`
-- **Used by single app only** → can be in that app's directory
-- **Shared types or constants** → `packages/shared/`
-- **DB models and client** → `packages/db/`
+A consumer is any module, package or service that uses the file. The project's shared location for a file is the directory its rules name for shared files of that kind or, if no rule names one, the directory where it already keeps files of that kind that several consumers use. If there is neither, the project has no shared location.
+- **Used by one consumer only** → nothing to check in this step.
+- **Used by more than one consumer, and the project has a shared location** → the file must be there; anywhere else is **[FAIL]**.
+- **Used by more than one consumer, and the project has no shared location** → report nothing for this step, and do not suggest creating one.
 
-To determine usage: check if the unit's `Done when:` or title mentions the file being imported/used from multiple places. Also grep the codebase for existing import patterns if the file already exists.
+To determine usage: check if the unit's `Done when:` or title mentions the file being imported/used from multiple places. Also search the codebase for existing import patterns if the file already exists.
 
-Report format:
+Report format (the paths are examples only; this example project keeps shared code in `lib/shared/`):
 ```
 Architecture Check:
-- [PASS] packages/shared/src/credits.ts — used by web + worker, correct placement
-- [FAIL] apps/web/lib/s3.ts — unit says worker also uses S3 → should be packages/shared/
+- [PASS] lib/shared/money.ts — used by orders + billing, correct placement
+- [FAIL] lib/orders/currency.ts — unit says billing also uses it → should be in lib/shared/
 - [FAIL] src/billing/credits.ts — project has no src/billing/, similar code lives in lib/billing/
 - [FAIL] services/auth/handler.ts — file already exists at lib/auth/handler.ts
 ```

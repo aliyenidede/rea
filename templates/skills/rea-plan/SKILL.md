@@ -76,12 +76,20 @@ Write all three files into the same folder as `brief.md` — `.rea/plans/<NNNN>-
 folder.
 
 **`spec.md`** — the destination: what and why, synthesised from `## Goal`; scope (In / Out, from
-`## Scope`); key constraints (from `## Context` and `## Decisions resolved`). If 2 or more
-significant choices were made while drafting the plan (here or at the Checkpoint), add a
-`## Decisions` table:
+`## Scope`); key constraints (from `## Context` and `## Decisions resolved`). If at least one
+decision was made during planning (here, at the Checkpoint or in the review loop), add a
+`## Decisions` table that lists every one of them:
 
-| # | Decision | Choice | Alternatives Rejected | Rationale |
-|---|----------|--------|------------------------|-----------|
+| # | Decision | Decided by | Choice | Alternatives Rejected | Rationale |
+|---|----------|------------|--------|------------------------|-----------|
+
+`Decided by` is one of:
+- `user` — the user stated the decision or explicitly confirmed it. It wins over `brief.md`.
+- `agent` — everything else, including an assumption the user saw and did not object to. An empty or
+  missing value counts as `agent`. It never wins over `brief.md`.
+
+Every assumption you show in Step 5 has an `agent` row, unless the user explicitly confirms it. Keep
+one row per decision: if a later answer changes a decision, update its row.
 
 No code, no timelines, no PM-style sections.
 
@@ -138,20 +146,25 @@ Always show the human a summary before going further, even if everything looks s
    `## Open questions` from the brief that turned out to be a genuine choice, not a fact): for
    each, Option A (pros/cons), Option B (pros/cons), and a recommendation with reasoning.
 2. **Assumptions** — anything decided without asking (file placement, naming, an ambiguous
-   requirement resolved one way).
+   requirement resolved one way). Each one has its row in `spec.md`'s `## Decisions` table (Step 3).
 3. **If neither** — say "No decisions needed — proceeding."
 
 **Rules:**
 - Real decisions → STOP and wait for the human's answer. Do not proceed to Step 6.
 - Assumptions only → show them, proceed unless the human objects.
+- Before Step 6 starts, write the user's answers to `spec.md`'s `## Decisions` table: every decision
+  they made, every assumption they corrected and every assumption they explicitly confirmed is a
+  `user` row. Then update the rest of `spec.md`, `plan.md` and `todo.md` to match.
 - Never silently resolve a trade-off; when in doubt, treat it as a decision, not an assumption.
 
 ## Step 6 — Adversarial review (plan-reviewer)
 
 A model must not review its own work, so the reviewer runs as a fresh subagent that did not write
-the plan: give it `references/plan-reviewer.md` as its instructions, with `plan.md` and `todo.md`.
-If your tool has no subagent feature, follow the reviewer prompt yourself — and tell the user once
-per run that review fell back to inline self-review, which is weaker.
+the plan: give it `references/plan-reviewer.md` as its instructions, with `brief.md`, `spec.md`,
+`plan.md` and `todo.md`. If your tool has no subagent feature, follow the reviewer prompt yourself —
+and tell the user once per run that review fell back to inline self-review, which is weaker. If the
+result names one of the four files as not handed over, hand it over and run the reviewer again; this
+does not count as a cycle.
 
 **The pre-mortem is mandatory** — `plan-reviewer` runs it before returning PASS. Do not treat a
 PASS as final if you can see an unmitigated high-probability failure cause yourself; if so, raise
@@ -165,13 +178,15 @@ it and treat this run as REVISE.
    finding.
 2. For each "Decision Needed", present the reviewer's Option A / Option B and ask the human to
    choose.
-3. Revise `plan.md` / `todo.md` accordingly.
-4. Re-run `plan-reviewer` (maximum 2 cycles).
+3. Write the user's answers to `spec.md`'s `## Decisions` table as in Step 5; a choice you make
+   yourself while revising gets an `agent` row. Then correct `spec.md`, `plan.md` and `todo.md`
+   wherever the finding is. Never edit `brief.md`: a `user` row in `spec.md` is what overrides it.
+4. Re-run `plan-reviewer` with the same four files (maximum 2 cycles).
 5. If still REVISE after 2 cycles → show the remaining issues and ask the human: "Proceed anyway or
    keep revising?"
 
-`plan-reviewer`'s own claim checklist and plan↔todo consistency matrix double as the final
-coverage pass — no separate step is needed for it.
+`plan-reviewer`'s own brief → spec check, spec → units matrix, build-order check and plan ↔ todo
+unit check double as the final coverage pass — no separate step is needed for it.
 
 ## Step 7 — Capture crystallised decisions
 
@@ -206,15 +221,16 @@ Plan approved. Run rea-execute to build it.
 ```
 
 If no: stay in the session and address whatever concern the human raises — revise `spec.md` /
-`plan.md` / `todo.md` as needed (re-running Step 4 and/or Step 6 if the revision is substantive) —
-then ask again. Do not hand off until the human confirms.
+`plan.md` / `todo.md` as needed, with every new user decision written to `spec.md`'s `## Decisions`
+table as in Step 5 (re-running Step 4 and/or Step 6 if the revision is substantive) — then ask
+again. Do not hand off until the human confirms.
 
 ## Rules
 
 - **Never re-interview.** `## Decisions resolved` in `brief.md` is settled; only a genuinely new
   open question earns a Checkpoint entry.
-- **`NEXT:` is retired.** Progress lives entirely in each unit's `Status:` field in `todo.md` (see
-  `core/rea-schema.md`) — this skill never writes or scans for a `NEXT:` marker.
+- **Progress lives only in each unit's `Status:` field** in `todo.md` (see `core/rea-schema.md`) —
+  this skill never writes or scans for a `NEXT:` marker.
 - **`plan.md` is the dependency graph only.** No file paths, no algorithm dump — `todo.md` carries
   the per-unit detail.
 - **Each field lives in exactly one file.** `Depends on` only in `plan.md`; `Files:` / `Done
