@@ -24,8 +24,6 @@ content, it never forks or edits its own copy.
   naming/collision rules, `plan.md`/`todo.md` format, unit status + frontier, numbering, and the
   shim write contract.
 
-## Not yet
+## Status
 
-Packaging (an npm publishing wrapper) and version pinning for consumers land in a later phase, once
-`rea-cli` actually vendors `core/`. For now this is plain content in a plain folder — no
-`package.json`, no package scope, no install story.
+`core/` ships inside the `readev-tools` npm package. `rea-cli` is not built yet.

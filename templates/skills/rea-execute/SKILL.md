@@ -59,14 +59,8 @@ Per `core/rea-schema.md`: the **frontier** is every unit with `Status: todo` who
 in its `plan.md` `Depends on` has `Status: done`. Compute this directly by reading `todo.md`'s
 `### U<n>` `Status:` fields together with `plan.md`'s `Depends on` column.
 
-There is no scalar `NEXT:` pointer to scan for — that mechanism is retired. The frontier is always
-recomputed from the per-unit `Status:` fields, never read from a leftover pointer.
-
-> **Override note:** target-state §5.4 step 2 describes computing the frontier "via dispatcher."
-> This skill overrides that: frontier eligibility is deterministic filtering with no judgment call
-> in it, so this skill computes the frontier itself and hands the resulting unit-set to
-> the dispatcher for physical file-conflict grouping only — the dispatcher does not recompute
-> eligibility.
+The frontier is always recomputed from the per-unit `Status:` fields, never read from a leftover
+"next unit" pointer.
 
 If the frontier is empty and no unit is `blocked`, every unit is done. Which step comes next depends
 on whether this run actually did anything:
@@ -77,28 +71,39 @@ on whether this run actually did anything:
   never ran, so it must run once before finishing.
 - **If no unit executed in this run** (this is the very first frontier computation this run made, and
   it is already empty — every unit was already `Status: done` before this run started), skip ahead to
-  **Step 8**: this is a genuinely already-complete plan with nothing new to gate.
+  **Step 7**: this is a genuinely already-complete plan with nothing new to gate.
 
 If the frontier is empty but one or more units are `blocked`, stop and report the blocked units to
 the human. Nothing else can proceed until they are resolved.
 
 ## Step 3 — Dispatch planning
 
-Give `references/dispatcher.md` to a fresh subagent as its instructions (if your tool has none,
-follow it yourself), with:
+**Exactly one unit in the frontier** → do not run the dispatcher; there is nothing to group. The unit
+forms one batch, labelled `single`. Show it with its `Files:`, or "unknown scope" if it has none.
+
+**Two or more units** → give `references/dispatcher.md` to a fresh subagent as its instructions (if
+your tool has none, follow it yourself), with:
 - The computed frontier (the list of eligible unit ids)
 - The `todo.md` path
 
 The dispatcher groups the frontier's units into parallel / sequential / safe-sequential batches by
 physical file conflict — it treats the frontier as given and does not re-derive eligibility.
 
-Show the batch plan to the human (informational — no approval needed):
+In both cases, show the batch plan to the human (informational — no approval needed). With two or more
+units:
 
 ```
 Dispatch plan:
   Batch 1 (parallel): U3, U5 — src/auth/, src/billing/
   Batch 2 (sequential): U4, U6 — src/shared/utils.py
   Batch 3 (safe-sequential): U7 — unknown scope
+```
+
+With one unit:
+
+```
+Dispatch plan:
+  Batch 1 (single): U8 — src/reports/
 ```
 
 If the dispatcher returns BLOCKED, fall back to sequential execution: process the frontier's units one
@@ -113,6 +118,7 @@ Process batches in the order given by the dispatch plan.
 1. Set every unit in the batch to `Status: in-progress` in `todo.md`.
 2. Record `pre-batch-sha` — the current `HEAD` commit, before any implementer touches the tree.
 3. Hand off `references/implementer.md` (to a fresh subagent as its instructions; if your tool has none, follow it yourself):
+   - **Single batch** — one implementer.
    - **Parallel batch** — one implementer subagent per unit, launched together; wait
      for every one to return (without subagents, run the units one at a time) before continuing.
    - **Sequential / safe-sequential batch** — implementers one at a time, in the batch's
@@ -239,27 +245,9 @@ exists and passed review, the next resume would flip the status back to `done` �
 outer-gate failure. `blocked` is not auto-cleared by that check, so the failure stays visible until a
 human resolves it, per `core/rea-schema.md`.
 
-## Step 7 — Pattern detection
+Once the outer gate passes, go to Step 7.
 
-After the outer gate passes, internally reflect: did any recurring pattern show up during this run
-that would benefit from a dedicated skill? Do not output the reasoning — only tell the
-human if a pattern was found.
-
-Examples worth surfacing:
-- The same boilerplate generated multiple times
-- A review concern that came up repeatedly across batches
-- A workflow step that was manually repeated
-
-If a pattern is found:
-
-```
-Pattern detected: <description>
-This could be a new skill. Consider authoring one.
-```
-
-If no pattern is found, skip silently.
-
-## Step 8 — Finish
+## Step 7 — Finish
 
 ```
 All units complete. Commit the work, then use your tool's own ship or review flow to open a PR or deploy.
@@ -277,8 +265,9 @@ All units complete. Commit the work, then use your tool's own ship or review flo
   gate (Step 6). If still failing, stop and ask the human.
 - **Do not modify `plan.md` or `spec.md`** during execution. If something in the plan needs to
   change, stop and tell the human (principle H — the runtime agent does not re-split the plan).
-- **Use the dispatcher for grouping the frontier into batches**; if it returns BLOCKED, fall back to
-  sequential execution in frontier order.
+- **Use the dispatcher to group a frontier of two or more units into batches**; if it returns BLOCKED,
+  fall back to sequential execution in frontier order. A single unit is its own batch, without the
+  dispatcher.
 - **Only this skill writes `Status:`** into `todo.md`. The implementer reports a status back; it
   never edits `todo.md` itself.
 - **Halt for the human at any decision or blocker** — a real architectural choice, a `BLOCKED` /

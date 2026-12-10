@@ -13,7 +13,7 @@ private variant.
 
 _This document also covers the root-level shim write contract (for files like `AGENTS.md` /
 `CLAUDE.md` that live outside `.rea/`) and the capture note formats, numbering, wikilinks, and
-version-bump policy — those sections are appended after this one._
+version-bump policy._
 
 ---
 
@@ -231,10 +231,10 @@ previously owned without ever touching a file — or a byte range — it doesn't
 
 This section specifies the **fields only** — the minimal, provisional shape a capture-written note
 takes per type. It does not specify *when* a note should be captured, or *what qualifies* as worth
-capturing — that write-filter behavior is a rule that lives in `AGENTS.md` (authored in a later
-phase), not in this schema document.
+capturing — that write-filter behavior is a rule that lives in `AGENTS.md`, not in this schema
+document.
 
-Provisional fields per type (extend once `capture` ships and real usage shows what's missing):
+Provisional fields per type:
 
 - **`knowledge/`** — `name`, `description`, `type`, `links`.
 - **`decisions/`** — `number`, `date`, `status`, `superseded-by`.
@@ -267,4 +267,4 @@ resolution.
 - **Major** version bump for a breaking change — renaming or removing a field, a note type, or a rule
   in a way that makes existing `.rea/` content non-conformant.
 
-Once packaging exists, consumers (`rea-cli`) pin the schema version they support against this stamp.
+Consumers (`rea-cli`) pin the schema version they support against this stamp.
