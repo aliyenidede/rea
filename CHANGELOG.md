@@ -32,6 +32,8 @@ All notable changes to `readev-tools` are documented in this file. The format fo
   markers, then for code, so new projects and projects with undocumented code get their own path.
 - `rea-execute` marked a unit left over from an interrupted run as done as soon as it had a commit. It
   now reviews the unit first.
+- `setup --full` is still rejected, but its message no longer points to `/rea-init --full`, which 0.2.0
+  removed.
 
 ## [0.2.0] - 2026-12-09
 

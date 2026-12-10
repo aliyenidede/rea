@@ -276,7 +276,7 @@ function handleVerify(target) {
 function usageText() {
   return [
     'Usage: readev-tools <setup|verify> [target]',
-    '  setup   [target]              place or refresh the toolkit (always writes)',
+    '  setup   [target]              place or refresh the toolkit (no dry run)',
     '          --tools=claude,agents  install targets: claude (.claude/skills), agents',
     '                                 (.agents/skills) or both; saved for later runs',
     '  verify  [target]              read-only health check',
@@ -299,12 +299,12 @@ function printUsage() {
  * Shown alongside usage ONLY when the specific rejected token is `--full`/
  * `-full` — `setup --full` was removed from the CLI (it only ever flipped a
  * GitHub/CI hand-off notice; the installer itself never touched GitHub or
- * CI). This points the user at where that wiring actually lives, without
- * adding noise to every other unrecognized-flag rejection.
+ * CI), and the `/rea-init --full` tier it pointed to is gone too. This says so,
+ * without adding noise to every other unrecognized-flag rejection.
  */
 const FULL_FLAG_HINT =
-  "readev-tools: '--full' was removed from the CLI — for GitHub/CI wiring, run " +
-  '`/rea-init --full` inside your AI coding tool.';
+  "readev-tools: '--full' was removed and has no replacement — readev-tools does not set up " +
+  'GitHub or CI.';
 
 const DISPATCH = {
   setup: (target, tools) => handleSetup(target, tools),

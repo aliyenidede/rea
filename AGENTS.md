@@ -124,8 +124,8 @@ node bin/readev-tools.js setup . --tools=claude,agents   # run the installer fro
 node bin/readev-tools.js verify .                        # read-only health check
 npx readev-tools setup|verify <project>                  # the published entry points
                                   # --tools=claude|agents|claude,agents picks skill targets and is
-                                  # saved in the manifest; setup is never interactive and always
-                                  # writes
+                                  # saved in the manifest; setup is never interactive and has no
+                                  # dry run
 ```
 
 ## File structure
