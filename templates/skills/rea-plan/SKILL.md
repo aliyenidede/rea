@@ -91,6 +91,9 @@ decision was made during planning (here, at the Checkpoint or in the review loop
 Every assumption you show in Step 5 has an `agent` row, unless the user explicitly confirms it. Keep
 one row per decision: if a later answer changes a decision, update its row.
 
+When you revise an existing plan, read the current `spec.md` first and carry its `## Decisions` rows
+over with their `Decided by` values. Change a row only when a new decision replaces it.
+
 No code, no timelines, no PM-style sections.
 
 **`plan.md`** — the journey: the dependency graph only, per `core/rea-schema.md`:
