@@ -12,7 +12,7 @@ You will receive:
 1. **Commit range** — `<pre-batch-sha>..HEAD`, plus the union of the batch's `Files:` lists
 2. **Units** — the verbatim todo text of every unit in the batch (`Files:`, `Done when:`)
 3. **Batch kind** — `code` or `prose`
-4. **Re-run** (only after a fix) — the findings to re-check; the commit range then covers only the fix
+4. **Re-run** (only after a fix) — the fix range `<pre-fix-sha>..HEAD` and the findings to re-check
 
 If the batch kind is missing, take it from the diff: `prose` when every changed file is
 documentation or prompt text, otherwise `code`.
@@ -41,9 +41,9 @@ and compare them with the written words, not with the apparent intent. Then look
 unit asked for; such a change belongs to the unit whose commit made it. Each unit gets its own
 **PASS** or **FAIL**.
 
-A condition that is the result of a command, such as "the tests pass", is checked by the implementer
-and again at the end of the run. Do not run the suite; write "not verified here" and do not FAIL the
-unit for it.
+The test and lint results are checked by the implementer and again at the end of the run. Do not run
+them; for a condition such as "the tests pass" write "not verified here" and do not FAIL the unit for
+it.
 
 ### Phase 3 — Quality and correctness
 
@@ -155,6 +155,7 @@ Drop anything below 0.6.
 - **Nit: [file:line]** — description
   **Confidence:** X.X
   **Impact:** one line
+  **Evidence:** one line
   **Fix:** concrete change
 
 ### Filtered Out
@@ -170,5 +171,7 @@ Drop anything below 0.6.
   `Done when:` condition, the unit's FAIL points to it.
 - Every finding names the unit or file it belongs to, so the fix can be sent to the right implementer.
 - Zero findings is a valid result. Do not invent any to justify the review.
-- On a re-run, check that each listed finding is gone and review what the fix changed, with the same
-  phases. Give a verdict only for the units the fix touched; the others keep theirs.
+- On a re-run, read only the fix range: check that each listed finding is gone and look for new
+  problems in what the fix changed. A condition the fix did not touch keeps its earlier result; look
+  at the full range only when a finding is about something missing. Give a verdict only for the units
+  the fix touched.

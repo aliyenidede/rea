@@ -35,10 +35,11 @@ Active plan: .rea/plans/<folder>/
 **Resume — re-verify `in-progress` units first.** For any unit whose `Status:` is `in-progress`
 (left over from a session that did not finish cleanly), re-verify before anything else: check
 whether a commit already exists that satisfies the unit's `Done when:` (inspect the git log for the
-unit's `Files:`). If a qualifying commit exists → its review may never have run: review that commit
-range with Step 4b, then set `Status: done`. If none does → reset `Status: todo` so the unit
-re-enters the frontier. This check always runs first — it is a no-op on a fresh run where nothing is
-`in-progress`, per `core/rea-schema.md`.
+unit's `Files:`). If none does → reset `Status: todo` so the unit re-enters the frontier. If one
+does → its review may never have run. Treat all such units as one batch: use the parent of their
+earliest commit as `pre-batch-sha`, run Step 4b, and set `Status: done` for the units that clear it.
+This check always runs first — it is a no-op on a fresh run where nothing is `in-progress`, per
+`core/rea-schema.md`.
 
 **Only this skill writes `Status:` into `todo.md`.** The implementer never touches `todo.md` — it
 only reports a status back to this skill, which records it.
@@ -178,14 +179,16 @@ Preserve `CC-NN` tags when surfacing findings. A CC-tagged finding follows the t
 any other.
 
 **Fix cycle (both modes, shared across the batch's reviewers, maximum 3 cycles):**
-- Any spec FAIL or Critical/Important finding → record `pre-fix-sha` (the current `HEAD`) and send the
-  finding back to the relevant unit's implementer with fix instructions. The scanners name their tiers
+- Any spec FAIL or Critical/Important finding starts a cycle. The scanners name their tiers
   differently: `bug-scanner`'s Likely and `security-scanner`'s High and Medium count as Important,
   Suspicious counts as Minor.
-- Review the fix, not the whole batch again: give the reviewer `<pre-fix-sha>..HEAD` and the findings
-  to re-check. In combined mode that is always the combined reviewer, plus the security scanner if it
-  raised a finding or the security test says yes for the fix's own diff. In thorough mode it is the
-  reviewer(s) that raised a finding.
+- Record `pre-fix-sha` (the current `HEAD`) once per cycle, then send every blocking finding to its
+  unit's implementer with fix instructions. Review after all fixes have landed.
+- Review the fix, not the whole batch again. Give the reviewer its original inputs plus the fix range
+  `<pre-fix-sha>..HEAD` and the findings to re-check: it looks for new problems in the fix range, and
+  judges `Done when:` against the full batch range. In combined mode that is always the combined
+  reviewer, plus the security scanner if it raised a finding or the security test says yes for the
+  fix's own diff. In thorough mode it is the reviewer(s) that raised a finding.
 - Minor / Nit findings → never a fix cycle. Apply the small, safe ones yourself, re-run the affected
   tests if code changed, and commit; defer the rest with a note in the batch progress report.
 - If a FAIL, Critical or Important finding still remains after 3 cycles → stop, report to the human,
@@ -232,9 +235,9 @@ unit (or, if not clearly attributable, report to the human) with fix instruction
 cycles. If still failing after 2 cycles → stop, show the errors to the human, and set the affected
 unit(s) `Status: blocked` rather than `done`. Use `blocked`, not `in-progress`, here: Step 0's resume
 re-verify only re-checks units left `in-progress`, and since the unit's completing commit already
-exists it would silently flip the status back to `done` on the next resume — masking the outer-gate
-failure. `blocked` is not auto-cleared by that check, so the failure stays visible until a human
-resolves it, per `core/rea-schema.md`.
+exists and passed review, the next resume would flip the status back to `done` — masking the
+outer-gate failure. `blocked` is not auto-cleared by that check, so the failure stays visible until a
+human resolves it, per `core/rea-schema.md`.
 
 ## Step 7 — Pattern detection
 

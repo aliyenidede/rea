@@ -174,9 +174,9 @@ A unit with no `Depends on` (`—`) is in the frontier as soon as its own `Statu
 
 **Resume:** resuming work re-runs the frontier computation from scratch — it does not read or trust
 any leftover "next unit" pointer. Any unit left `in-progress` from a session that did not finish
-cleanly is **re-verified** before the frontier is computed: if a commit for that unit exists, its
-`Status` is corrected to `done`; if no commit exists, its `Status` is reset to `todo` so it re-enters
-the frontier.
+cleanly is **re-verified** before the frontier is computed: if a commit for that unit exists, it is
+reviewed and, once it clears review, its `Status` is set to `done`; if no commit exists, its `Status`
+is reset to `todo` so it re-enters the frontier.
 
 ---
 
