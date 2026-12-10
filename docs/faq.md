@@ -33,8 +33,13 @@ under the target project can't redirect a write outside it.
 - `claude,agents`: both. Use it when you run Claude Code and Codex on the same project.
 
 OpenCode and omp read both folders, so installing both for them only loads every skill twice. Without
-`--tools`, `setup` reuses the saved choice, else detects from `PATH` and project folders, else installs
-both. It never prompts. Changing the choice later prunes the deselected target's skills.
+`--tools`, `setup` reuses the saved choice, else detects from `PATH` and project folders. If it
+detects nothing, it writes nothing, exits 1 and asks for `--tools`; it does not pick a target for you.
+An unattended run with no saved choice and no detected tool, such as a CI job, needs the flag. `setup`
+never prompts.
+
+`--tools` replaces the saved choice, and `setup` prunes the skills of a target you leave out. To add
+Codex to a project set up for Claude Code, pass `--tools=claude,agents`, not `--tools=agents`.
 
 ## Does it overwrite my files?
 
@@ -111,10 +116,21 @@ network surface of its own.
 ## Why run `rea-init` after `setup`?
 
 `setup` is the mechanical layer: it places files but writes nothing specific to your project.
-`rea-init` runs inside your AI tool: it classifies the project (existing code, undocumented, or new)
-and writes `AGENTS.md`'s project sections (description, tech stack, architecture rules, file
-structure, commands) outside the managed markers. It refuses to run until the mechanical layer is in
-place, so the order is always `setup`, then `rea-init`.
+`rea-init` runs inside your AI tool and writes `AGENTS.md`'s project sections (description, tech
+stack, architecture rules, file structure, commands) outside the managed markers. `rea-execute` reads
+the test and lint commands from there. `rea-init` refuses to run until `setup` has placed its files.
+
+When to run it depends on whether the project has code:
+
+- **Existing code:** right away. An agent following `INSTALL.md` does it as the last step of the
+  install. `rea-init` drafts the sections from the code, or audits them if `AGENTS.md` already has
+  project content of its own.
+- **New project, no code yet:** after `rea-grill`. With no code to read, `rea-init` asks you for the
+  stack, the architecture rules and the commands, and the grill is where you work those out. The
+  order is install, restart the tool, `rea-grill`, `rea-init`, `rea-plan`, `rea-execute`.
+
+A project has no code yet when it holds no source file and no manifest file such as `package.json`.
+A README, a LICENSE and the files `setup` writes do not count.
 
 ## What are the requirements?
 

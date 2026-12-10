@@ -6,6 +6,27 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- **Behaviour change:** `setup` no longer installs both targets when it has nothing to go on. With no
+  `--tools`, no saved choice and no detected AI coding tool, it writes nothing, exits 1 and asks for
+  `--tools`. This affects unattended runs on a machine with no detected tool, such as CI: add
+  `--tools=claude`, `--tools=agents` or `--tools=claude,agents` to the command. Runs with the flag, a
+  saved choice or a detected tool work as before.
+- `INSTALL.md` is rewritten. The agent checks which AI coding tools are in use, picks the `--tools`
+  target by a written rule, says why and asks the user to confirm; when unsure it asks instead of
+  installing both. A re-install proposes the saved target, and a change is applied to the full list
+  of tools so that no tool still in use loses its skills.
+- `INSTALL.md` ends differently for a new project. With no code yet, the agent stops after `verify`
+  and gives the user the order: restart the tool, then `rea-grill`, `rea-init`, `rea-plan` and
+  `rea-execute`. With existing code, the install still ends with `rea-init`.
+
+### Fixed
+
+- `rea-init` treated every project as already documented, because it checked whether `AGENTS.md`
+  exists and `setup` always writes that file. It now checks for project content outside the managed
+  markers, then for code, so new projects and projects with undocumented code get their own path.
+
 ## [0.2.0] - 2026-12-09
 
 Most of the old slash-command and agent surface duplicated what AI CLIs now ship built in. This

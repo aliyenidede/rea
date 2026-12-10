@@ -7,7 +7,7 @@
   "homepage": "https://github.com/aliyenidede/rea",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aliyenidede/rea.git"
+    "url": "git+https://github.com/aliyenidede/rea.git"
   },
   "bugs": {
     "url": "https://github.com/aliyenidede/rea/issues"
