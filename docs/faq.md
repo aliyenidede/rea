@@ -71,10 +71,10 @@ choice, not a rule the installer enforces.
 ## How do I update, or re-run setup?
 
 Run `npx readev-tools@latest setup <project>` again. It reuses the saved `--tools` choice. If
-`.rea/.rea-manifest.json` is missing, for example in a fresh clone of a repo that gitignores `.rea/`,
-pass `--tools` as on the first install. Re-running is idempotent. It re-places owned files at the current version, prunes anything
-retired since your last run, and leaves content outside the managed markers untouched. Restart your
-tool afterwards so it reloads the skills.
+`.rea/.rea-manifest.json` is missing, for example in a fresh clone of a repo that gitignores
+`.rea/`, pass `--tools` as on the first install. Re-running is idempotent. It re-places owned files
+at the current version, prunes anything retired since your last run, and leaves content outside the
+managed markers untouched. Restart your tool afterwards so it reloads the skills.
 
 ## How do I uninstall or roll back?
 
