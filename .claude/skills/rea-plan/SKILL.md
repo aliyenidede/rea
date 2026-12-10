@@ -92,7 +92,8 @@ Every assumption you show in Step 5 has an `agent` row, unless the user explicit
 one row per decision: if a later answer changes a decision, update its row.
 
 When you revise an existing plan, read the current `spec.md` first and carry its `## Decisions` rows
-over with their `Decided by` values. Change a row only when a new decision replaces it.
+over with their `Decided by` values. Change a row only when a new decision replaces it or the
+user explicitly confirms it.
 
 No code, no timelines, no PM-style sections.
 

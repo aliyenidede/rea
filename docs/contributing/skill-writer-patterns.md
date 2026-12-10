@@ -488,7 +488,7 @@ Canonical examples per type. Reference these when choosing which patterns to app
 - Spec → Units Consistency Matrix (explicit table before verification): every In item has a unit, no unit does an Out item, every unit serves an In item
 - Every gap must be formulated as a Decision with Option A / Option B — never left as "unclear"
 - PASS requires zero open questions
-- 6-item rationalizations table
+- 7-item rationalizations table
 
 ### Scanner
 
@@ -530,7 +530,7 @@ Canonical examples per type. Reference these when choosing which patterns to app
 
 **`plan-validator.md`**
 - Input: plan + todo + project root
-- 5 checks: file inventory, project-rules compliance, architecture placement, plan↔todo cross-check, consistency
+- 6 steps: plan and todo inventory, project-rules compliance, architecture placement, plan↔todo cross-check, frontier computability, consistency
 - Placement is judged by the host project's own rules and directories, never by a fixed layout; a file with several consumers is checked against the project's shared location only if it has one
 - Mechanical checks only — not creative review (that is plan-reviewer's job)
 - Returns VALID or ISSUES FOUND
