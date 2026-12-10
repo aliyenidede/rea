@@ -53,8 +53,8 @@ links: [<wikilinks to notes this session touched — see Step 3>]
 <what should happen next session>
 ```
 
-This is the only file this skill writes for the log itself. Do not also write to a legacy log
-location — `.rea/sessions/` is the sole destination.
+This is the only file this skill writes for the log itself; `.rea/sessions/` is the sole
+destination.
 
 ## Step 3 — Light consolidation — link the session's captures
 
@@ -115,9 +115,8 @@ Remaining:
 
 ## Rules
 
-- **Writes only under `.rea/`.** No `lessons.md`, no auto-write to any project rules file, no native
-  memory writes — a suggestion in the report is as far as this skill goes for anything outside
-  `.rea/`.
+- **Writes only under `.rea/`.** No auto-write to any project rules file, no native memory writes — a
+  suggestion in the report is as far as this skill goes for anything outside `.rea/`.
 - **Never commits.** `git status` (read) is fine; `git add` / `git commit` / `git push` are not — a
   dirty tree is a suggestion to commit or use your tool's own ship flow, never an automatic action here.
 - **Suggest, never force** — the commit suggestion (Step 4) and the architecture-rule suggestion

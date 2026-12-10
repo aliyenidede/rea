@@ -24,6 +24,28 @@ All notable changes to `readev-tools` are documented in this file. The format fo
   a security checklist in one read of the diff. A separate security scan joins when the batch touches
   the filesystem, auth or input parsing. The four-reviewer flow is still there: ask for a thorough
   review. Consecutive units that share files can now run as one batch and share one review.
+- `rea-execute` no longer starts a subagent to group units into batches when only one unit is ready to
+  run. That unit is its own batch, shown as `Batch 1 (single)`. With two or more units the subagent
+  still runs.
+- The plan review in `rea-plan` now also reads `brief.md` and `spec.md`; before, it got only `plan.md`
+  and `todo.md`. It reports a spec that drops or contradicts a decision you made in the brief, an item
+  in scope that no unit builds, and a unit that does something out of scope. Corrections after the
+  review can now change `spec.md` too, but never `brief.md`.
+- `rea-plan` records every decision made during planning in the `## Decisions` table of `spec.md`, not
+  only when there are two or more. A new `Decided by` column says `user` (you stated or explicitly
+  confirmed it) or `agent` (everything else). A `user` decision wins over the brief. An `agent`
+  decision that contradicts the brief is reported to you. In a spec without the column, every row
+  counts as `agent`.
+- `rea-grill` asks only about decisions that are still open. It no longer insists on at least two
+  questions when the request is already clear. It proposes design alternatives only when the approach
+  is open. If nothing is open, it says so and writes the brief, which you still approve.
+
+### Removed
+
+- The step near the end of `rea-execute` that looked for recurring patterns in the run and suggested
+  new skills.
+- Leftover notes about earlier versions in the skills and `core/` files, including a reference to a
+  document that is not in the package. The `.rea/` format is unchanged.
 
 ### Fixed
 
@@ -32,6 +54,11 @@ All notable changes to `readev-tools` are documented in this file. The format fo
   markers, then for code, so new projects and projects with undocumented code get their own path.
 - `rea-execute` marked a unit left over from an interrupted run as done as soon as it had a commit. It
   now reviews the unit first.
+- The plan check in `rea-plan` assumed a monorepo with `packages/` and `apps/` directories and could
+  report correctly placed files as errors in other projects. It now judges file placement by your
+  project's own rules and directories.
+- `rea-tidy` said that `npx readev-tools verify` checks GitHub configuration and branch protection. It
+  does not; the skill now lists what `verify` reports.
 - `setup --full` is still rejected, but its message no longer points to `/rea-init --full`, which 0.2.0
   removed.
 

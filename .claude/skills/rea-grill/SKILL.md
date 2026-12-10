@@ -6,8 +6,8 @@ description: "Interrogates the user about a feature, one decision at a time, and
 Principles: A (`core/principles.md`).
 
 The user wants to think a feature through before planning it. Explore the codebase, split every
-open point into a fact or a decision, work through design alternatives, then write the shared
-understanding to a brief that `rea-plan` reads.
+open point into a fact or a decision, work through design alternatives if the approach is still
+open, then write the shared understanding to a brief that `rea-plan` reads.
 
 ## Step 0 — Start rule, then explore
 
@@ -26,18 +26,26 @@ Sort every open point into one of two buckets:
 
 - **Fact** — answerable by reading the codebase. Look it up yourself; never ask the user.
 - **Decision** — only the user can make it (intent, trade-off, priority, scope cut). It goes to
-  Step 2.
+  Step 2; the choice of approach goes to Step 3.
 
-## Step 2 — Ask decisions, one at a time
+A decision the user has already made, in the request or earlier in the conversation, is settled, not
+open. Write it to the brief and do not ask it again.
 
-Ask ONE decision at a time and wait for the answer before the next. For each, state the decision
-plainly, grounded in what you found, with a **recommended answer** and a one-line reason.
+If no decision is open, the approach included, say so in one sentence, skip Steps 2 and 3, and go on
+to write the brief (Step 5).
+
+## Step 2 — Ask open decisions, one at a time
+
+Ask ONE open decision at a time and wait for the answer before the next. For each, state the
+decision plainly, grounded in what you found, with a **recommended answer** and a one-line reason.
 
 The user may opt into batching: then ask every currently independent question as one numbered
 list and recompute the next round from the answers. You may suggest it when many independent
 questions pile up, but never impose it.
 
 ## Step 3 — Design alternatives
+
+Do this step only if the approach is still open; otherwise go to Step 4.
 
 Once the problem's shape is clear, present 2-3 concrete alternatives. For each: **Approach**
 (one sentence), **How it works**, **Pros**, **Cons**, **Best when**. Recommend one; the user
@@ -96,6 +104,5 @@ plan.
 
 - Never proceed to planning, or treat the brief as final, without explicit user approval.
 - Do not write spec/plan/todo files, and do not run rea-plan automatically.
-- Do not skip the decision questions, even if the request seems clear. If the user says "just do
-  it", explain that grilling ensures the right thing gets built and ask at least 2 questions.
+- Ask only about decisions that are still open. If none is, say so and write the brief.
 - Never ask the user what the codebase can answer.

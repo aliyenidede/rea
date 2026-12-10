@@ -482,7 +482,10 @@ Canonical examples per type. Reference these when choosing which patterns to app
 
 **`plan-reviewer.md`**
 - Adversarial framing: "challenge a plan, find gaps, force unresolved decisions into the open"
-- Plan ↔ Todo Consistency Matrix (explicit table before verification)
+- Input: brief + spec + plan + todo; a table says what each file holds, and a file that was not handed over is named in the result with the checks that could not run
+- Settled decisions (the brief's resolved decisions and the spec's `user` rows, which win over the brief) are not reopened on their merits; an `agent` row that contradicts the brief is a finding
+- Checks brief → spec, build order, and that plan and todo name the same units
+- Spec → Units Consistency Matrix (explicit table before verification): every In item has a unit, no unit does an Out item, every unit serves an In item
 - Every gap must be formulated as a Decision with Option A / Option B — never left as "unclear"
 - PASS requires zero open questions
 - 6-item rationalizations table
@@ -528,6 +531,7 @@ Canonical examples per type. Reference these when choosing which patterns to app
 **`plan-validator.md`**
 - Input: plan + todo + project root
 - 5 checks: file inventory, project-rules compliance, architecture placement, plan↔todo cross-check, consistency
+- Placement is judged by the host project's own rules and directories, never by a fixed layout; a file with several consumers is checked against the project's shared location only if it has one
 - Mechanical checks only — not creative review (that is plan-reviewer's job)
 - Returns VALID or ISSUES FOUND
 - "Be fast. This is a mechanical check, not a deep review."
