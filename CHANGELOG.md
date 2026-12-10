@@ -23,7 +23,7 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 - `rea-execute` reviews each batch with one combined reviewer by default: spec, craft, tests, bugs and
   a security checklist in one read of the diff. A separate security scan joins when the batch touches
   the filesystem, auth or input parsing. The four-reviewer flow is still there: ask for a thorough
-  review. Units that share files now run as one batch and share one review.
+  review. Consecutive units that share files can now run as one batch and share one review.
 
 ### Fixed
 
