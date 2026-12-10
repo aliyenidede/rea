@@ -5,8 +5,12 @@ every command in the root of the user's project, not in a clone of the readev-to
 
 ## 1. Check which AI coding tools are in use
 
-Start with the tool you are running in. It counts as found even if the commands below miss it. Then
-look for others:
+If `.rea/.rea-manifest.json` exists and has a `tools` value, this is a re-install and that value is the
+saved target. Skip the rest of this step: the directories below may be left over from the earlier
+install, so they prove nothing.
+
+Otherwise, start with the tool you are running in. If it is one of the four named below, it counts as
+found even if the commands miss it. Then look for others:
 
 ```bash
 for t in claude codex opencode omp; do command -v "$t" || true; done
@@ -26,19 +30,30 @@ Each target is one skills directory:
 - `claude` installs to `.claude/skills/`, read by Claude Code, OpenCode and omp.
 - `agents` installs to `.agents/skills/`, read by Codex, OpenCode and omp.
 
-OpenCode and omp read both, so installing both when one is enough shows them every skill twice. Use
-the first rule that matches:
+OpenCode and omp read both, so installing both when one is enough shows them every skill twice.
 
-1. Nothing found: do not choose. Ask the user which AI coding tools they use on this project, then
-   apply rules 2-4 to the answer.
+On a re-install, propose the saved target. Otherwise use the first rule that matches:
+
+1. None of the four tools and no `.agents/`: do not choose. Ask the user which AI coding tools they
+   use on this project, then apply rules 2-4 to the answer.
 2. No Claude Code signal: `--tools=agents`.
 3. Claude Code signal, plus a Codex signal or an existing `.agents/`: `--tools=claude,agents`.
 4. Claude Code signal otherwise: `--tools=claude`.
 
 Tell the user what you found, which target you chose and why, and ask one question to confirm it: "Is
 that right, or do you use another AI coding tool on this project, for example on another machine?"
-Wait for the answer. If it names another tool, count that tool as found and apply the rules again.
-For a tool not listed above, check its documentation for which of the two directories it reads.
+Wait for the answer. It overrides what you found: add any tool the user names, drop any tool they say
+they do not use here, and apply the rules again. On a re-install, keep the saved target unless the
+user asks for a change; then apply the rules to the tools they name.
+
+If a tool is not one of the four, including the one you are running in, check its documentation for
+the skills directory it reads:
+
+- Only `.agents/skills/`: treat it as Codex.
+- Only `.claude/skills/`: treat it as Claude Code.
+- Both: treat it as OpenCode.
+- Neither: it cannot load the skills. Tell the user it only gets `AGENTS.md` and `.rea/`, and leave it
+  out of the rules.
 
 If you are still unsure, ask. Never install both targets as a guess.
 
@@ -52,8 +67,9 @@ npx readev-tools@latest verify .
 ```
 
 `@latest` avoids a stale npx cache. If `setup` exits asking for `--tools`, it has written nothing:
-ask the user which tools they use, then run it again with the target. If either command reports any
-other problem, show it to the user and stop.
+ask the user which tools they use, then run it again with the target. If either command exits non-zero
+for any other reason, show its output to the user and stop. `skipped (not removed)` lines from `setup`
+and `SKIP` lines from `verify` are normal.
 
 ## 4. Finish: does the project have code yet?
 
