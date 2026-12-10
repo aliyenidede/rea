@@ -35,9 +35,10 @@ Active plan: .rea/plans/<folder>/
 **Resume — re-verify `in-progress` units first.** For any unit whose `Status:` is `in-progress`
 (left over from a session that did not finish cleanly), re-verify before anything else: check
 whether a commit already exists that satisfies the unit's `Done when:` (inspect the git log for the
-unit's `Files:`). If a qualifying commit exists → set `Status: done`. If none does → reset
-`Status: todo` so the unit re-enters the frontier. This check always runs first — it is a no-op on a
-fresh run where nothing is `in-progress`, per `core/rea-schema.md`.
+unit's `Files:`). If a qualifying commit exists → its review may never have run: review that commit
+range with Step 4b, then set `Status: done`. If none does → reset `Status: todo` so the unit
+re-enters the frontier. This check always runs first — it is a no-op on a fresh run where nothing is
+`in-progress`, per `core/rea-schema.md`.
 
 **Only this skill writes `Status:` into `todo.md`.** The implementer never touches `todo.md` — it
 only reports a status back to this skill, which records it.
@@ -140,19 +141,19 @@ Diff scope for every reviewer: the explicit commit range `<pre-batch-sha>..HEAD`
 of the batch's units' `Files:` lists. This is deterministic and safe to hand to a reviewer with no
 memory of the implementation session.
 
-**Batch kind.** A batch is **prose-only** when every changed file is documentation or prompt text.
-Anything else in the diff (source, tests, scripts, config) makes it a **code batch**.
+**Batch kind.** A batch is `prose` when every changed file is documentation or prompt text. Anything
+else in the diff (source, tests, scripts, config) makes it `code`.
 
 **Review mode.** Use **combined** by default. Use **thorough** when the user asks for it in words, in
 any language ("thorough review", "use all four reviewers"); it then holds for the rest of the run. Do
 not switch to it on your own.
 
 **Combined mode** — one reviewer reads the diff once. Run `references/combined-reviewer.md` once per
-batch, for both batch kinds. Give it the diff scope, each unit's todo text verbatim, the batch kind
-and, on a code batch, the security input set by the test below.
+batch, for both batch kinds. Give it the diff scope, each unit's todo text verbatim and the batch kind
+(`code` or `prose`).
 
-On a code batch, read the diff's added and removed lines outside test files and ask whether any of
-them:
+**Security test.** On a `code` batch, read the diff's added and removed lines outside test files and
+ask whether any of them:
 - **changes the filesystem** — creates, writes, moves, links, deletes or changes permissions of a
   file or directory, or decides which path such a call gets or whether it runs;
 - **handles auth** — checks identity, role, permission or ownership, or handles a password, session,
@@ -160,9 +161,8 @@ them:
 - **parses input** — turns data from outside the program (arguments, environment, request, file
   content, network response) into values the code acts on.
 
-Any yes, or you cannot tell → also run `references/security-scanner.md`, and give the combined
-reviewer `Security: separate pass` so it leaves its own security checklist out. All no → give it
-`Security: checklist` and run no separate scanner.
+Any yes, or you cannot tell → also run `references/security-scanner.md`. All no → the short security
+checklist in the combined reviewer is enough.
 
 **Thorough mode** — separate reviewers, each with its own read of the diff. Always run:
 - `references/spec-reviewer.md` — verifies the diff matches each unit's `Done when:` requirement (one call per
@@ -170,22 +170,26 @@ reviewer `Security: separate pass` so it leaves its own security checklist out. 
 - `references/code-reviewer.md` — craft quality and test quality over the batch diff. Tag every finding that maps
   to `core/craft-checklist.md` with its `CC-NN` id.
 
-On a code batch, also run these two (they only produce noise on a prose-only batch):
+On a `code` batch, also run these two (they only produce noise on a `prose` batch):
 - `references/bug-scanner.md`
 - `references/security-scanner.md`
 
-Preserve `CC-NN` tags when surfacing findings — a CC-tagged design smell is a blocking finding like
+Preserve `CC-NN` tags when surfacing findings. A CC-tagged finding follows the tier rules below like
 any other.
 
 **Fix cycle (both modes, shared across the batch's reviewers, maximum 3 cycles):**
-- Any spec FAIL or Critical/Important finding → send it back to the relevant unit's implementer with
-  fix instructions; re-run only the reviewer(s) that raised the finding, against the updated diff and
-  with the finding attached. The scanners name their tiers differently: `bug-scanner`'s Likely and
-  `security-scanner`'s High and Medium count as Important, Suspicious counts as Minor.
+- Any spec FAIL or Critical/Important finding → record `pre-fix-sha` (the current `HEAD`) and send the
+  finding back to the relevant unit's implementer with fix instructions. The scanners name their tiers
+  differently: `bug-scanner`'s Likely and `security-scanner`'s High and Medium count as Important,
+  Suspicious counts as Minor.
+- Review the fix, not the whole batch again: give the reviewer `<pre-fix-sha>..HEAD` and the findings
+  to re-check. In combined mode that is always the combined reviewer, plus the security scanner if it
+  raised a finding or the security test says yes for the fix's own diff. In thorough mode it is the
+  reviewer(s) that raised a finding.
 - Minor / Nit findings → never a fix cycle. Apply the small, safe ones yourself, re-run the affected
   tests if code changed, and commit; defer the rest with a note in the batch progress report.
-- If a Critical or FAIL finding still remains after 3 cycles → stop, report to the human, and set the
-  affected unit(s) `Status: blocked`.
+- If a FAIL, Critical or Important finding still remains after 3 cycles → stop, report to the human,
+  and set the affected unit(s) `Status: blocked`.
 
 **No authoring mode is imposed here.** A unit's `Done when:` is its completion gate whether the unit
 is code or prose; the implementer's documentation-only carve-out (no test on a pure rename / config /
@@ -203,10 +207,12 @@ Never delete a unit's section from `todo.md`, even once it is `done` — `todo.m
 ## Step 5 — Loop
 
 Recompute the frontier (Step 2) — newly `done` units may unblock dependents. If the frontier is
-non-empty, return to Step 3 for the next batch. Report brief progress to the human between batches:
+non-empty, return to Step 3 for the next batch. Report brief progress to the human after every batch,
+the last one included:
 
 ```
-Completed batch N. Frontier: <unit ids>. Next batch: <batch info>
+Completed batch N. Frontier: <unit ids or empty>. Next batch: <batch info or none>
+Deferred nits: <list or none>
 ```
 
 If the frontier is empty and no unit is `blocked`, proceed to Step 6.
@@ -259,9 +265,9 @@ All units complete. Commit the work, then use your tool's own ship or review flo
 ## Rules
 
 - **Never skip the review of a batch.** In combined mode (the default) the combined reviewer runs over
-  every batch, and the security scanner joins it when Step 4b's security test says so. In thorough
+  every batch, and the security scanner joins it when Step 4b's security test says yes. In thorough
   mode the spec and code reviewers run over every batch, and the bug and security scanners over every
-  code batch.
+  `code` batch.
 - **Never delete completed units from `todo.md`.** `Status: done` is the audit trail — deleting a
   unit's section is data loss.
 - **Maximum 3 fix cycles** per batch review stage (Step 4b); **maximum 2 fix cycles** for the outer

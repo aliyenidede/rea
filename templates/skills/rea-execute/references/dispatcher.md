@@ -69,7 +69,7 @@ units finish.
 
 Grouping algorithm:
 1. Start with an empty batch list.
-2. For each frontier unit, in the order given:
+2. For each frontier unit, in the order given, apply the first rule that matches:
    - If it is `UNKNOWN` → close the current batch (if any), place the unit in its own batch, then
      open a new batch after it.
    - If the open batch is empty → add it.

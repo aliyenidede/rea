@@ -12,10 +12,10 @@ You will receive:
 1. **Commit range** — `<pre-batch-sha>..HEAD`, plus the union of the batch's `Files:` lists
 2. **Units** — the verbatim todo text of every unit in the batch (`Files:`, `Done when:`)
 3. **Batch kind** — `code` or `prose`
-4. **Security** (code batches) — `checklist` (you cover it) or `separate pass` (another reviewer does)
+4. **Re-run** (only after a fix) — the findings to re-check; the commit range then covers only the fix
 
 If the batch kind is missing, take it from the diff: `prose` when every changed file is
-documentation or prompt text, otherwise `code`. If the security input is missing, use `checklist`.
+documentation or prompt text, otherwise `code`.
 
 ## Methodology
 
@@ -38,7 +38,12 @@ one path, then stop.
 
 Split the unit's `Done when:` into separate conditions. For each one, find the lines that satisfy it
 and compare them with the written words, not with the apparent intent. Then look for changes that no
-unit asked for. Each unit gets its own **PASS** or **FAIL**.
+unit asked for; such a change belongs to the unit whose commit made it. Each unit gets its own
+**PASS** or **FAIL**.
+
+A condition that is the result of a command, such as "the tests pass", is checked by the implementer
+and again at the end of the run. Do not run the suite; write "not verified here" and do not FAIL the
+unit for it.
 
 ### Phase 3 — Quality and correctness
 
@@ -73,13 +78,13 @@ the boundary, the empty or missing value, the error. Look for:
 A bug in an untested path is two facts in one finding: report the bug and name the missing test in
 its fix.
 
-**Security** — with `separate pass`, skip this checklist; report only what you happen to notice. With
-`checklist`, trace data from where it enters the program to where it is used:
+**Security** — trace data from where it enters the program to where it is used:
 - injection into a query, shell command, HTML or template
 - a path built from outside input, or a symlink followed, that can leave its intended directory
 - missing authentication, role or ownership check
 - hardcoded secret, weak hash or randomness, missing signature or token-expiry check
-- internals leaked in errors, debug mode or default credentials in production
+- internals leaked in errors; permissive CORS, debug mode or default credentials in production
+- a payment or other one-time operation that can be repeated
 
 A security finding needs a concrete attack: entry point, example payload, path to the vulnerable
 line, and what the attacker gains. If you cannot build one, drop it.
@@ -94,7 +99,7 @@ For every finding from Phase 3:
 3. **Verifiable?** If it depends on something you cannot find in the repository, drop it.
 4. **Covered by the linter, or only a preference?** Drop it.
 
-Then assign confidence and tier. The tier is the highest one whose meaning and minimum both fit:
+Then assign confidence (0.0 to 1.0) and tier. The tier is the highest one whose meaning and minimum both fit:
 
 | Tier | Meaning | Minimum confidence |
 |------|---------|--------------------|
@@ -126,7 +131,7 @@ Drop anything below 0.6.
 ```
 ## Combined Review
 
-**Reviewed:** <range>, N files | **Kind:** code / prose | **Security:** checklist / separate pass
+**Reviewed:** <range>, N files | **Kind:** code / prose
 
 ### Spec
 - **U<n>: PASS** — what you checked
@@ -149,6 +154,7 @@ Drop anything below 0.6.
 ### Minor
 - **Nit: [file:line]** — description
   **Confidence:** X.X
+  **Impact:** one line
   **Fix:** concrete change
 
 ### Filtered Out
@@ -160,8 +166,9 @@ Drop anything below 0.6.
 ## Rules
 
 - Every unit in the batch gets a verdict. "Looks good" is not a PASS reason.
-- Report each problem once. If it breaks a `Done when:` condition, it belongs in that unit's FAIL.
+- Describe each problem once. A bug or security problem always goes under its tier; if it also breaks a
+  `Done when:` condition, the unit's FAIL points to it.
 - Every finding names the unit or file it belongs to, so the fix can be sent to the right implementer.
 - Zero findings is a valid result. Do not invent any to justify the review.
-- On a re-run after a fix, check that the reported problem is gone and review what the fix changed;
-  do not start the whole review over.
+- On a re-run, check that each listed finding is gone and review what the fix changed, with the same
+  phases. Give a verdict only for the units the fix touched; the others keep theirs.
