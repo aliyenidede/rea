@@ -20,12 +20,18 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 - `INSTALL.md` ends differently for a new project. With no code yet, the agent stops after `verify`
   and gives the user the order: restart the tool, then `rea-grill`, `rea-init`, `rea-plan` and
   `rea-execute`. With existing code, the install still ends with `rea-init`.
+- `rea-execute` reviews each batch with one combined reviewer by default: spec, craft, tests, bugs and
+  a security checklist in one read of the diff. A separate security scan joins when the batch touches
+  the filesystem, auth or input parsing. The four-reviewer flow is still there: ask for a thorough
+  review. Units that share files now run as one batch and share one review.
 
 ### Fixed
 
 - `rea-init` treated every project as already documented, because it checked whether `AGENTS.md`
   exists and `setup` always writes that file. It now checks for project content outside the managed
   markers, then for code, so new projects and projects with undocumented code get their own path.
+- `rea-execute` marked a unit left over from an interrupted run as done as soon as it had a commit. It
+  now reviews the unit first.
 
 ## [0.2.0] - 2026-12-09
 
