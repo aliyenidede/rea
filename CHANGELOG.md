@@ -6,6 +6,8 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Changed
 
 - **Behaviour change:** `setup` no longer installs both targets when it has nothing to go on. With no
@@ -39,6 +41,14 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 - `rea-grill` asks only about decisions that are still open. It no longer insists on at least two
   questions when the request is already clear. It proposes design alternatives only when the approach
   is open. If nothing is open, it says so and writes the brief, which you still approve.
+- `rea-execute` gives each reviewer its role and output format in its own task, not in a context shared by
+  several subagents, where one role could leak into another review. A report in another reviewer's format
+  counts as a review that did not run, and it runs again.
+- `rea-wrap` is rewritten around one goal: a new session can continue the right work from the note. It
+  reads your messages again and keeps what you decided, with your own words, apart from what the agent
+  only proposed or you only nodded through. The note also lists the state of every open item, including work outside a plan, what
+  did not work, and one next step with whether you approved it. Older notes that name an outdated next
+  step are marked. It still writes only under `.rea/` and never commits.
 
 ### Removed
 
@@ -204,7 +214,8 @@ those by hand if you want them gone. Slash commands such as `/rea-ship` no longe
 - Supersedes the `rea-dev` PyPI Python CLI as the project's distribution channel; `rea-dev` is now
   frozen at 0.7.2 as a deprecation notice.
 
-[Unreleased]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.2.0...HEAD
+[Unreleased]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.3.0...HEAD
+[0.3.0]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.2.0...readev-tools-v0.3.0
 [0.2.0]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.3...readev-tools-v0.2.0
 [0.1.3]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.2...readev-tools-v0.1.3
 [0.1.2]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.1...readev-tools-v0.1.2

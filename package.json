@@ -1,6 +1,6 @@
 {
   "name": "readev-tools",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Agent Skills and a typed .rea/ project memory in plain repo files, installed by your AI agent (npx readev-tools setup)",
   "license": "MIT",
   "author": "aliyenidede",
