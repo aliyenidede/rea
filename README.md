@@ -27,7 +27,7 @@ The installer only copies files. The workflow runs inside your AI coding tool.
 | `rea-grill` | Interviews you about a feature, one decision at a time, and writes `brief.md`. |
 | `rea-plan` | Turns the brief into `spec.md` (what and why), `plan.md` (dependency graph), and `todo.md` (sized units). You approve before any code. |
 | `rea-execute` | Runs the plan: batches independent units, implements test-first, reviews each batch in a fresh context, resumes after interruption. |
-| `rea-wrap` | Writes one session note to `.rea/sessions/` and reports what is left. |
+| `rea-wrap` | Writes one session note to `.rea/sessions/` from which a new session can continue: your decisions, open work and the next step. |
 | `rea-tidy` | Reconciles memory notes, shims, and rules for drift. Reports first, applies only what you approve. |
 
 ## Install
