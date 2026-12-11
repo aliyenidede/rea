@@ -56,7 +56,7 @@
  *                           problem line rather than throwing.
  *   5. CI                - reports presence/absence of a CI workflow under
  *                           .github/workflows/ as `skip` ALWAYS — informational
- *                           only (CI is --full/optional elsewhere), never a
+ *                           only (readev-tools does not set up CI), never a
  *                           hard fail or pass; only the detail text differs.
  *                           An unreadable workflows dir (e.g. EACCES, or a
  *                           TOCTOU delete) still resolves to `skip`.

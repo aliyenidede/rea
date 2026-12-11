@@ -6,6 +6,72 @@ All notable changes to `readev-tools` are documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+### Changed
+
+- **Behaviour change:** `setup` no longer installs both targets when it has nothing to go on. With no
+  `--tools`, no saved choice and no detected AI coding tool, it writes nothing, exits 1 and asks for
+  `--tools`. This affects unattended runs on a machine with no detected tool, such as CI: add
+  `--tools=claude`, `--tools=agents` or `--tools=claude,agents` to the command. Runs with the flag, a
+  saved choice or a detected tool work as before.
+- `INSTALL.md` is rewritten. The agent checks which AI coding tools are in use, picks the `--tools`
+  target by a written rule, says why and asks the user to confirm; when unsure it asks instead of
+  installing both. A re-install proposes the saved target, and a change is applied to the full list
+  of tools so that no tool still in use loses its skills.
+- `INSTALL.md` ends differently for a new project. With no code yet, the agent stops after `verify`
+  and gives the user the order: restart the tool, then `rea-grill`, `rea-init`, `rea-plan` and
+  `rea-execute`. With existing code, the install still ends with `rea-init`.
+- `rea-execute` reviews each batch with one combined reviewer by default: spec, craft, tests, bugs and
+  a security checklist in one read of the diff. A separate security scan joins when the batch touches
+  the filesystem, auth or input parsing. The four-reviewer flow is still there: ask for a thorough
+  review. Consecutive units that share files can now run as one batch and share one review.
+- `rea-execute` no longer starts a subagent to group units into batches when only one unit is ready to
+  run. That unit is its own batch, shown as `Batch 1 (single)`. With two or more units the subagent
+  still runs.
+- The plan review in `rea-plan` now also reads `brief.md` and `spec.md`; before, it got only `plan.md`
+  and `todo.md`. It reports a spec that drops or contradicts a decision you made in the brief, an item
+  in scope that no unit builds, and a unit that does something out of scope. Corrections after the
+  review can now change `spec.md` too, but never `brief.md`.
+- `rea-plan` records every decision made during planning in the `## Decisions` table of `spec.md`, not
+  only when there are two or more. A new `Decided by` column says `user` (you stated or explicitly
+  confirmed it) or `agent` (everything else). A `user` decision wins over the brief. An `agent`
+  decision that contradicts the brief is reported to you. In a spec without the column, every row
+  counts as `agent`.
+- `rea-grill` asks only about decisions that are still open. It no longer insists on at least two
+  questions when the request is already clear. It proposes design alternatives only when the approach
+  is open. If nothing is open, it says so and writes the brief, which you still approve.
+- `rea-execute` gives each reviewer its role and output format in its own task, not in a context shared by
+  several subagents, where one role could leak into another review. A report in another reviewer's format
+  counts as a review that did not run, and it runs again.
+- `rea-wrap` is rewritten around one goal: a new session can continue the right work from the note. It
+  reads your messages again and keeps what you decided, with your own words, apart from what the agent
+  only proposed or you only nodded through. The note also lists the state of every open item, including work outside a plan, what
+  did not work, and one next step with whether you approved it. Older notes that name an outdated next
+  step are marked. It still writes only under `.rea/` and never commits.
+
+### Removed
+
+- The step near the end of `rea-execute` that looked for recurring patterns in the run and suggested
+  new skills.
+- Leftover notes about earlier versions in the skills and `core/` files, including a reference to a
+  document that is not in the package. The `.rea/` format is unchanged.
+
+### Fixed
+
+- `rea-init` treated every project as already documented, because it checked whether `AGENTS.md`
+  exists and `setup` always writes that file. It now checks for project content outside the managed
+  markers, then for code, so new projects and projects with undocumented code get their own path.
+- `rea-execute` marked a unit left over from an interrupted run as done as soon as it had a commit. It
+  now reviews the unit first.
+- The plan check in `rea-plan` assumed a monorepo with `packages/` and `apps/` directories and could
+  report correctly placed files as errors in other projects. It now judges file placement by your
+  project's own rules and directories.
+- `rea-tidy` said that `npx readev-tools verify` checks GitHub configuration and branch protection. It
+  does not; the skill now lists what `verify` reports.
+- `setup --full` is still rejected, but its message no longer points to `/rea-init --full`, which 0.2.0
+  removed.
+
 ## [0.2.0] - 2026-12-09
 
 Most of the old slash-command and agent surface duplicated what AI CLIs now ship built in. This
@@ -148,7 +214,8 @@ those by hand if you want them gone. Slash commands such as `/rea-ship` no longe
 - Supersedes the `rea-dev` PyPI Python CLI as the project's distribution channel; `rea-dev` is now
   frozen at 0.7.2 as a deprecation notice.
 
-[Unreleased]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.2.0...HEAD
+[Unreleased]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.3.0...HEAD
+[0.3.0]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.2.0...readev-tools-v0.3.0
 [0.2.0]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.3...readev-tools-v0.2.0
 [0.1.3]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.2...readev-tools-v0.1.3
 [0.1.2]: https://github.com/aliyenidede/rea/compare/readev-tools-v0.1.1...readev-tools-v0.1.2

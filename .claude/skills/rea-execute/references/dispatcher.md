@@ -69,11 +69,16 @@ units finish.
 
 Grouping algorithm:
 1. Start with an empty batch list.
-2. For each frontier unit, in the order given:
-   - If it conflicts with any unit in the current open batch → close the batch, open a new one.
+2. For each frontier unit, in the order given, apply the first rule that matches:
    - If it is `UNKNOWN` → close the current batch (if any), place the unit in its own batch, then
      open a new batch after it.
-   - Otherwise → add it to the current open batch.
+   - If the open batch is empty → add it.
+   - If the open batch is sequential, or holds a single unit: add the unit when it shares a file with
+     a unit in the batch (the batch is then sequential). A batch is reviewed as a whole, so units on
+     the same files share one review.
+   - If the open batch is parallel, or holds a single unit: add the unit when it shares no file with
+     any unit in the batch (the batch is then parallel).
+   - Otherwise → close the batch and open a new one with this unit.
 3. After all units are placed, close the final batch.
 
 Label each batch:

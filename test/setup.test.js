@@ -64,9 +64,9 @@ function requireRealSetupModule() {
 
 const realSetup = requireRealSetupModule();
 // Tests never depend on the developer's real PATH: unless a test injects its
-// own `detect`, detection sees no signal at all (-> the default, both targets).
-const noSignalDetect = () => ({ tools: ['claude', 'agents'], signals: [] });
-const run = (targetRoot, opts = {}) => realSetup.run(targetRoot, { detect: noSignalDetect, ...opts });
+// own `detect`, detection reports signals for both targets.
+const bothSignalsDetect = () => ({ tools: ['claude', 'agents'], signals: ['.claude/', '.agents/'] });
+const run = (targetRoot, opts = {}) => realSetup.run(targetRoot, { detect: bothSignalsDetect, ...opts });
 
 // The real readev-tools package root (this repo) — templates/ and core/ live here.
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -489,13 +489,41 @@ test('run(): over an old manifest with a stale shimRegion for the retired settin
 // --tools targets with a saved choice (plan 0014 U6)
 // ---------------------------------------------------------------------------
 
-test('run(): no flag and no saved choice installs both targets and saves tools in the manifest', () => {
+/** Asserts `err` tells the user every valid way to pass `--tools`. */
+function assertAsksForTools(err) {
+  assert.match(err.message, /--tools=claude(?!,)/);
+  assert.match(err.message, /--tools=agents/);
+  assert.match(err.message, /--tools=claude,agents/);
+}
+
+test('run(): no flag and no saved choice installs every detected target and saves tools in the manifest', () => {
   const targetRoot = makeTmpRoot();
   try {
     run(targetRoot, { sourceRoot: sharedReadonlyFixtureRoot });
     assert.ok(fs.existsSync(path.join(targetRoot, '.claude/skills/a/SKILL.md')));
     assert.ok(fs.existsSync(path.join(targetRoot, '.agents/skills/c/references/x.md')));
     assert.deepEqual(manifest.load(targetRoot).tools, ['claude', 'agents']);
+  } finally {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): no flag, no saved choice and no detected signal throws asking for --tools and writes nothing', () => {
+  const targetRoot = makeTmpRoot();
+  try {
+    assert.throws(
+      () =>
+        run(targetRoot, {
+          sourceRoot: sharedReadonlyFixtureRoot,
+          detect: () => ({ tools: [], signals: [] }),
+        }),
+      (err) => {
+        assertAsksForTools(err);
+        assert.doesNotMatch(err.message, /already have been written/);
+        return true;
+      }
+    );
+    assert.deepEqual(fs.readdirSync(targetRoot), [], 'the host must stay empty');
   } finally {
     fs.rmSync(targetRoot, { recursive: true, force: true });
   }
@@ -606,23 +634,31 @@ test('run(): a failure after files were written says so and leaves the previous 
   }
 });
 
-test('resolveTools(): flag beats saved beats default, and reports the reason', () => {
+test('resolveTools(): flag beats saved, and reports the reason', () => {
   const { resolveTools } = require('../src/setup.js');
   assert.deepEqual(resolveTools({ flag: ['agents'], saved: ['claude'] }), { tools: ['agents'], reason: 'flag' });
   assert.deepEqual(resolveTools({ saved: ['claude'] }), { tools: ['claude'], reason: 'saved' });
-  assert.deepEqual(resolveTools({}), { tools: ['claude', 'agents'], reason: 'default' });
 });
 
-test('resolveTools(): detected signals sit between saved and default and name their reason', () => {
+test('resolveTools(): with no flag, no saved choice and no signal it throws asking for --tools', () => {
+  const { resolveTools } = require('../src/setup.js');
+  for (const sources of [undefined, {}, { detected: { tools: [], signals: [] } }]) {
+    assert.throws(
+      () => resolveTools(sources),
+      (err) => {
+        assertAsksForTools(err);
+        return true;
+      }
+    );
+  }
+});
+
+test('resolveTools(): detected signals are used only without a flag or saved choice and name their reason', () => {
   const { resolveTools } = require('../src/setup.js');
   const detected = { tools: ['agents'], signals: ['codex on PATH', '.agents/'] };
   assert.deepEqual(resolveTools({ detected }), { tools: ['agents'], reason: 'detected: codex on PATH, .agents/' });
   assert.deepEqual(resolveTools({ saved: ['claude'], detected }), { tools: ['claude'], reason: 'saved' });
   assert.deepEqual(resolveTools({ flag: ['claude'], detected }), { tools: ['claude'], reason: 'flag' });
-  assert.deepEqual(
-    resolveTools({ detected: { tools: ['claude', 'agents'], signals: [] } }),
-    { tools: ['claude', 'agents'], reason: 'default' }
-  );
 });
 
 test('run(): with no flag and no saved choice it uses injected detection and reports tools + reason; a saved choice skips detection', () => {

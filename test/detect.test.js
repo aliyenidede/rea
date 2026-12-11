@@ -16,8 +16,8 @@ function detect(present, env = { PATH: ['/bin', '/usr/local/bin'].join(path.deli
 const bin = (name) => path.join(path.sep, 'usr', 'local', 'bin', name);
 const dir = (name) => path.join(HOST, name);
 
-test('no signal at all -> both targets, empty signals', () => {
-  assert.deepEqual(detect([]), { tools: ['claude', 'agents'], signals: [] });
+test('no signal at all -> no targets, empty signals', () => {
+  assert.deepEqual(detect([]), { tools: [], signals: [] });
 });
 
 test('claude on PATH or .claude/ -> claude only', () => {
@@ -58,7 +58,7 @@ test('empty PATH entries never resolve against the cwd', () => {
 });
 
 test('missing PATH is handled', () => {
-  assert.deepEqual(detect([], {}), { tools: ['claude', 'agents'], signals: [] });
+  assert.deepEqual(detect([], {}), { tools: [], signals: [] });
 });
 
 test('on Windows PATHEXT extensions are tried and ; delimits', () => {

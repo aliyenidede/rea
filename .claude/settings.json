@@ -1,11 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "pytest*",
-      "ruff*",
-      "mypy*",
-      "pip*",
-      "rea*"
+      "Bash(pytest *)",
+      "Bash(ruff *)",
+      "Bash(mypy *)",
+      "Bash(pip *)",
+      "Bash(rea *)"
     ]
   },
   "hooks": {

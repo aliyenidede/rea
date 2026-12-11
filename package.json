@@ -1,13 +1,13 @@
 {
   "name": "readev-tools",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Agent Skills and a typed .rea/ project memory in plain repo files, installed by your AI agent (npx readev-tools setup)",
   "license": "MIT",
   "author": "aliyenidede",
   "homepage": "https://github.com/aliyenidede/rea",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aliyenidede/rea.git"
+    "url": "git+https://github.com/aliyenidede/rea.git"
   },
   "bugs": {
     "url": "https://github.com/aliyenidede/rea/issues"

@@ -10,7 +10,7 @@
  *   - a Claude signal            -> `claude` (also serves OpenCode and omp)
  *   - plus a Codex signal or an existing `.agents/` -> add `agents`
  *   - no Claude signal, any other signal -> `agents`
- *   - no signal at all           -> both
+ *   - no signal at all           -> nothing (setup then asks for `--tools`)
  *
  * Signals: `claude` on PATH or `.claude/` in the host; `codex` on PATH or
  * `.codex/`; `opencode`/`omp` on PATH or `.opencode/`/`.omp/` (reads-both
@@ -18,14 +18,12 @@
  *
  * Exported API:
  *   detectTools(hostRoot, {env, platform, exists}) -> { tools, signals }
- *     No signal at all yields both targets with
- *     `signals: []` (the caller reports that as the default).
+ *     No signal at all yields `{ tools: [], signals: [] }` — detection never
+ *     guesses a target.
  */
 
 const path = require('node:path');
 const fs = require('node:fs');
-
-const ALL_TOOLS = ['claude', 'agents'];
 
 /**
  * True when executable `name` resolves in a PATH directory. Empty PATH
@@ -77,7 +75,7 @@ function detectTools(hostRoot, opts = {}) {
 
   const signals = [...claude, ...codex, ...other, ...agentsDir];
   if (signals.length === 0) {
-    return { tools: [...ALL_TOOLS], signals };
+    return { tools: [], signals };
   }
   if (claude.length === 0) {
     return { tools: ['agents'], signals };

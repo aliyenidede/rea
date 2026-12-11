@@ -35,9 +35,11 @@ Active plan: .rea/plans/<folder>/
 **Resume — re-verify `in-progress` units first.** For any unit whose `Status:` is `in-progress`
 (left over from a session that did not finish cleanly), re-verify before anything else: check
 whether a commit already exists that satisfies the unit's `Done when:` (inspect the git log for the
-unit's `Files:`). If a qualifying commit exists → set `Status: done`. If none does → reset
-`Status: todo` so the unit re-enters the frontier. This check always runs first — it is a no-op on a
-fresh run where nothing is `in-progress`, per `core/rea-schema.md`.
+unit's `Files:`). If none does → reset `Status: todo` so the unit re-enters the frontier. If one
+does → its review may never have run. Treat all such units as one batch: use the parent of their
+earliest commit as `pre-batch-sha`, run Step 4b, and set `Status: done` for the units that clear it.
+This check always runs first — it is a no-op on a fresh run where nothing is `in-progress`, per
+`core/rea-schema.md`.
 
 **Only this skill writes `Status:` into `todo.md`.** The implementer never touches `todo.md` — it
 only reports a status back to this skill, which records it.
@@ -57,14 +59,8 @@ Per `core/rea-schema.md`: the **frontier** is every unit with `Status: todo` who
 in its `plan.md` `Depends on` has `Status: done`. Compute this directly by reading `todo.md`'s
 `### U<n>` `Status:` fields together with `plan.md`'s `Depends on` column.
 
-There is no scalar `NEXT:` pointer to scan for — that mechanism is retired. The frontier is always
-recomputed from the per-unit `Status:` fields, never read from a leftover pointer.
-
-> **Override note:** target-state §5.4 step 2 describes computing the frontier "via dispatcher."
-> This skill overrides that: frontier eligibility is deterministic filtering with no judgment call
-> in it, so this skill computes the frontier itself and hands the resulting unit-set to
-> the dispatcher for physical file-conflict grouping only — the dispatcher does not recompute
-> eligibility.
+The frontier is always recomputed from the per-unit `Status:` fields, never read from a leftover
+"next unit" pointer.
 
 If the frontier is empty and no unit is `blocked`, every unit is done. Which step comes next depends
 on whether this run actually did anything:
@@ -75,28 +71,39 @@ on whether this run actually did anything:
   never ran, so it must run once before finishing.
 - **If no unit executed in this run** (this is the very first frontier computation this run made, and
   it is already empty — every unit was already `Status: done` before this run started), skip ahead to
-  **Step 8**: this is a genuinely already-complete plan with nothing new to gate.
+  **Step 7**: this is a genuinely already-complete plan with nothing new to gate.
 
 If the frontier is empty but one or more units are `blocked`, stop and report the blocked units to
 the human. Nothing else can proceed until they are resolved.
 
 ## Step 3 — Dispatch planning
 
-Give `references/dispatcher.md` to a fresh subagent as its instructions (if your tool has none,
-follow it yourself), with:
+**Exactly one unit in the frontier** → do not run the dispatcher; there is nothing to group. The unit
+forms one batch, labelled `single`. Show it with its `Files:`, or "unknown scope" if it has none.
+
+**Two or more units** → give `references/dispatcher.md` to a fresh subagent as its instructions (if
+your tool has none, follow it yourself), with:
 - The computed frontier (the list of eligible unit ids)
 - The `todo.md` path
 
 The dispatcher groups the frontier's units into parallel / sequential / safe-sequential batches by
 physical file conflict — it treats the frontier as given and does not re-derive eligibility.
 
-Show the batch plan to the human (informational — no approval needed):
+In both cases, show the batch plan to the human (informational — no approval needed). With two or more
+units:
 
 ```
 Dispatch plan:
   Batch 1 (parallel): U3, U5 — src/auth/, src/billing/
   Batch 2 (sequential): U4, U6 — src/shared/utils.py
   Batch 3 (safe-sequential): U7 — unknown scope
+```
+
+With one unit:
+
+```
+Dispatch plan:
+  Batch 1 (single): U8 — src/reports/
 ```
 
 If the dispatcher returns BLOCKED, fall back to sequential execution: process the frontier's units one
@@ -111,6 +118,7 @@ Process batches in the order given by the dispatch plan.
 1. Set every unit in the batch to `Status: in-progress` in `todo.md`.
 2. Record `pre-batch-sha` — the current `HEAD` commit, before any implementer touches the tree.
 3. Hand off `references/implementer.md` (to a fresh subagent as its instructions; if your tool has none, follow it yourself):
+   - **Single batch** — one implementer.
    - **Parallel batch** — one implementer subagent per unit, launched together; wait
      for every one to return (without subagents, run the units one at a time) before continuing.
    - **Sequential / safe-sequential batch** — implementers one at a time, in the batch's
@@ -129,44 +137,79 @@ Process batches in the order given by the dispatch plan.
 
 If every unit in the batch reached DONE (or a human-confirmed DONE_WITH_CONCERNS), continue to 4b.
 
-### 4b — Batch review (fresh subagents, relevant reviewers only)
+### 4b — Batch review (fresh subagents)
 
 A model must not review its own work, so each reviewer runs as a fresh subagent that did not take
 part in the implementation: give it `references/<file>.md` as its instructions. If your tool has no
 subagent feature, follow the reviewer prompts yourself — and tell the user once per run that review
 fell back to inline self-review, which is weaker.
 
+Give each reviewer its own instructions and output format in its own task. If your tool has a context
+shared by several subagents, put only the diff scope and the units' text there: a role in the shared
+context makes every reviewer do the same review. When a report comes back in another reviewer's
+format, the review you asked for did not run; run it again.
+
 Diff scope for every reviewer: the explicit commit range `<pre-batch-sha>..HEAD`, plus the union
 of the batch's units' `Files:` lists. This is deterministic and safe to hand to a reviewer with no
 memory of the implementation session.
 
-**Always run**, regardless of what changed:
+**Batch kind.** A batch is `prose` when every changed file is documentation or prompt text. Anything
+else in the diff (source, tests, scripts, config) makes it `code`.
+
+**Review mode.** Use **combined** by default. Use **thorough** when the user asks for it in words, in
+any language ("thorough review", "use all four reviewers"); it then holds for the rest of the run. Do
+not switch to it on your own.
+
+**Combined mode** — one reviewer reads the diff once. Run `references/combined-reviewer.md` once per
+batch, for both batch kinds. Give it the diff scope, each unit's todo text verbatim and the batch kind
+(`code` or `prose`).
+
+**Security test.** On a `code` batch, read the diff's added and removed lines outside test files and
+ask whether any of them:
+- **changes the filesystem** — creates, writes, moves, links, deletes or changes permissions of a
+  file or directory, or decides which path such a call gets or whether it runs;
+- **handles auth** — checks identity, role, permission or ownership, or handles a password, session,
+  token or key;
+- **parses input** — turns data from outside the program (arguments, environment, request, file
+  content, network response) into values the code acts on.
+
+Any yes, or you cannot tell → also run `references/security-scanner.md`. All no → the short security
+checklist in the combined reviewer is enough.
+
+**Thorough mode** — separate reviewers, each with its own read of the diff. Always run:
 - `references/spec-reviewer.md` — verifies the diff matches each unit's `Done when:` requirement (one call per
   unit, or one call covering the batch with each unit's requirement text attached).
 - `references/code-reviewer.md` — craft quality and test quality over the batch diff. Tag every finding that maps
   to `core/craft-checklist.md` with its `CC-NN` id.
 
-**Run only when the batch diff includes code files** (skip on a pure-prose / documentation batch —
-these reviewers only produce noise on a markdown-only diff):
+On a `code` batch, also run these two (they only produce noise on a `prose` batch):
 - `references/bug-scanner.md`
 - `references/security-scanner.md`
 
-Preserve `CC-NN` tags when surfacing findings — a CC-tagged design smell is a blocking finding like
+Preserve `CC-NN` tags when surfacing findings. A CC-tagged finding follows the tier rules below like
 any other.
 
-**Fix cycle (shared across the four reviewers, maximum 3 cycles):**
-- Any FAIL (spec-reviewer) or Critical/Important finding (code-reviewer, bug-scanner,
-  security-scanner) → send it back to the relevant unit's implementer with fix instructions;
-  re-run only the reviewer(s) that raised the finding, against the updated diff.
-- Minor / Nit findings → note them; do not block.
-- If a Critical or FAIL finding still remains after 3 cycles → stop, report to the human, and set the
-  affected unit(s) `Status: blocked`.
+**Fix cycle (both modes, shared across the batch's reviewers, maximum 3 cycles):**
+- Any spec FAIL or Critical/Important finding starts a cycle. The scanners name their tiers
+  differently: `bug-scanner`'s Likely and `security-scanner`'s High and Medium count as Important,
+  Suspicious counts as Minor.
+- Record `pre-fix-sha` (the current `HEAD`) once per cycle, then send every blocking finding to its
+  unit's implementer with fix instructions. Review after all fixes have landed.
+- Review the fix, not the whole batch again. Give the reviewer its original inputs plus the fix range
+  `<pre-fix-sha>..HEAD` and the findings to re-check: it looks for new problems in the fix range, and
+  judges `Done when:` against the full batch range. In combined mode that is always the combined
+  reviewer, plus the security scanner if it raised a finding or the security test says yes for the
+  fix's own diff. In thorough mode it is the reviewer(s) that raised a finding.
+- Minor / Nit findings → never a fix cycle. Apply the small, safe ones yourself, re-run the affected
+  tests if code changed, and commit; defer the rest with a note in the batch progress report.
+- If a FAIL, Critical or Important finding still remains after 3 cycles → stop, report to the human,
+  and set the affected unit(s) `Status: blocked`.
 
 **No authoring mode is imposed here.** A unit's `Done when:` is its completion gate whether the unit
 is code or prose; the implementer's documentation-only carve-out (no test on a pure rename / config /
 doc change, with a stated reason) already covers prose units — nothing extra is added for that. TDD
-(principle E) stays mandatory for code units. The only content-aware rule at this level is the
-bug-scanner / security-scanner gate above.
+(principle E) stays mandatory for code units. The only content-aware rules at this level are the
+batch kind and the security test above.
 
 ### 4c — Mark the batch complete
 
@@ -178,10 +221,12 @@ Never delete a unit's section from `todo.md`, even once it is `done` — `todo.m
 ## Step 5 — Loop
 
 Recompute the frontier (Step 2) — newly `done` units may unblock dependents. If the frontier is
-non-empty, return to Step 3 for the next batch. Report brief progress to the human between batches:
+non-empty, return to Step 3 for the next batch. Report brief progress to the human after every batch,
+the last one included:
 
 ```
-Completed batch N. Frontier: <unit ids>. Next batch: <batch info>
+Completed batch N. Frontier: <unit ids or empty>. Next batch: <batch info or none>
+Deferred nits: <list or none>
 ```
 
 If the frontier is empty and no unit is `blocked`, proceed to Step 6.
@@ -201,31 +246,13 @@ unit (or, if not clearly attributable, report to the human) with fix instruction
 cycles. If still failing after 2 cycles → stop, show the errors to the human, and set the affected
 unit(s) `Status: blocked` rather than `done`. Use `blocked`, not `in-progress`, here: Step 0's resume
 re-verify only re-checks units left `in-progress`, and since the unit's completing commit already
-exists it would silently flip the status back to `done` on the next resume — masking the outer-gate
-failure. `blocked` is not auto-cleared by that check, so the failure stays visible until a human
-resolves it, per `core/rea-schema.md`.
+exists and passed review, the next resume would flip the status back to `done` — masking the
+outer-gate failure. `blocked` is not auto-cleared by that check, so the failure stays visible until a
+human resolves it, per `core/rea-schema.md`.
 
-## Step 7 — Pattern detection
+Once the outer gate passes, go to Step 7.
 
-After the outer gate passes, internally reflect: did any recurring pattern show up during this run
-that would benefit from a dedicated skill? Do not output the reasoning — only tell the
-human if a pattern was found.
-
-Examples worth surfacing:
-- The same boilerplate generated multiple times
-- A review concern that came up repeatedly across batches
-- A workflow step that was manually repeated
-
-If a pattern is found:
-
-```
-Pattern detected: <description>
-This could be a new skill. Consider authoring one.
-```
-
-If no pattern is found, skip silently.
-
-## Step 8 — Finish
+## Step 7 — Finish
 
 ```
 All units complete. Commit the work, then use your tool's own ship or review flow to open a PR or deploy.
@@ -233,16 +260,19 @@ All units complete. Commit the work, then use your tool's own ship or review flo
 
 ## Rules
 
-- **Never skip a relevant reviewer.** The spec and code reviewers always run over a
-  batch; the bug and security scanners run whenever the batch diff includes code files.
+- **Never skip the review of a batch.** In combined mode (the default) the combined reviewer runs over
+  every batch, and the security scanner joins it when Step 4b's security test says yes. In thorough
+  mode the spec and code reviewers run over every batch, and the bug and security scanners over every
+  `code` batch.
 - **Never delete completed units from `todo.md`.** `Status: done` is the audit trail — deleting a
   unit's section is data loss.
 - **Maximum 3 fix cycles** per batch review stage (Step 4b); **maximum 2 fix cycles** for the outer
   gate (Step 6). If still failing, stop and ask the human.
 - **Do not modify `plan.md` or `spec.md`** during execution. If something in the plan needs to
   change, stop and tell the human (principle H — the runtime agent does not re-split the plan).
-- **Use the dispatcher for grouping the frontier into batches**; if it returns BLOCKED, fall back to
-  sequential execution in frontier order.
+- **Use the dispatcher to group a frontier of two or more units into batches**; if it returns BLOCKED,
+  fall back to sequential execution in frontier order. A single unit is its own batch, without the
+  dispatcher.
 - **Only this skill writes `Status:`** into `todo.md`. The implementer reports a status back; it
   never edits `todo.md` itself.
 - **Halt for the human at any decision or blocker** — a real architectural choice, a `BLOCKED` /

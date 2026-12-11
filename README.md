@@ -23,31 +23,48 @@ The installer only copies files. The workflow runs inside your AI coding tool.
 
 | Skill | What it does |
 |---|---|
-| `rea-init` | Writes the project-specific sections of `AGENTS.md` (description, stack, rules, file tree, commands) right after install. |
+| `rea-init` | Writes the project-specific sections of `AGENTS.md` (description, stack, rules, file tree, commands). On existing code it runs at the end of the install; on a new project, after `rea-grill`. |
 | `rea-grill` | Interviews you about a feature, one decision at a time, and writes `brief.md`. |
 | `rea-plan` | Turns the brief into `spec.md` (what and why), `plan.md` (dependency graph), and `todo.md` (sized units). You approve before any code. |
 | `rea-execute` | Runs the plan: batches independent units, implements test-first, reviews each batch in a fresh context, resumes after interruption. |
-| `rea-wrap` | Writes one session note to `.rea/sessions/` and reports what is left. |
+| `rea-wrap` | Writes one session note to `.rea/sessions/` from which a new session can continue: your decisions, open work and the next step. |
 | `rea-tidy` | Reconciles memory notes, shims, and rules for drift. Reports first, applies only what you approve. |
 
 ## Install
 
-Tell your agent: "install readev-tools from this link" plus the INSTALL.md URL above. It detects its
-host tool, asks which other AI CLIs you use, runs the installer, verifies, and starts `rea-init`. You
-never need a terminal. If you prefer to do it by hand:
+Tell your agent: "install readev-tools from this link" plus the INSTALL.md URL above. It checks which
+AI coding tools you use, tells you which `--tools` target it chose and why, and asks you to confirm.
+Then it runs `setup` and `verify`. You never need a terminal. What comes next depends on the project:
+
+- **New project, no code yet:** the install ends there. Restart your tool, then run `rea-grill` to
+  think the idea through, `rea-init` to write the project's sections of `AGENTS.md`, `rea-plan`, and
+  `rea-execute`.
+- **Existing code:** the agent follows `rea-init` as the last step of the install. Restart your tool
+  when it is done.
+
+If you prefer to do it by hand:
 
 ```bash
-npx readev-tools@latest setup . --tools=claude,agents   # or claude, or agents
-npx readev-tools@latest verify .                         # read-only health check
+npx readev-tools@latest setup . --tools=<target>
+npx readev-tools@latest verify .   # read-only health check
 ```
 
-Then run `rea-init` in your tool: `/rea-init` in Claude Code, `$rea-init` in Codex, `@rea-init` in
-OpenCode, `/skill:rea-init` in omp. The other skills follow the same pattern.
+| You use | `<target>` |
+|---|---|
+| Claude Code, with or without OpenCode or omp | `claude` |
+| Codex, OpenCode or omp, without Claude Code | `agents` |
+| Claude Code and Codex | `claude,agents` |
+
+Then restart your tool and run `rea-init` if the project has code, or `rea-grill` first if it does
+not. To run a skill: `/rea-grill` in Claude Code, `$rea-grill` in Codex, `@rea-grill` in OpenCode,
+`/skill:rea-grill` in omp. The other skills follow the same pattern.
 
 `--tools` picks where skills land: `claude` writes `.claude/skills/`, `agents` writes
-`.agents/skills/`. Without the flag, `setup` detects your tools from `PATH` and project folders, and
-installs both targets if it finds nothing. The choice is saved in `.rea/.rea-manifest.json` and reused
-on re-run. `setup` never prompts, so it works from a non-interactive agent shell.
+`.agents/skills/`. The choice is saved in `.rea/.rea-manifest.json` and reused on re-run. Passing a
+different `--tools` replaces it, and `setup` removes the skills of a target you leave out. Without the
+flag or a saved choice, `setup` detects your tools from `PATH` and project folders. If it finds none,
+it writes nothing, exits 1 and asks for `--tools`, so pass the flag in CI and other unattended runs.
+`setup` never prompts, so it works from a non-interactive agent shell.
 
 Re-running `setup` overwrites the files it owns (skills, `core/`) and prunes ones that were removed.
 It never overwrites yours: `AGENTS.md` and `CLAUDE.md` are edited only between managed markers.

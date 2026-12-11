@@ -13,9 +13,10 @@ own reasoning; none of them is delegated to a sub-agent. That is principle F in 
 one deep, self-contained reconciliation pass over the same small set of files beats three shallow
 passes each re-reading the same files for a fraction of the job. This skill runs only on the user's request — nothing else calls it automatically.
 
-**Boundary:** this skill's checks are the *intelligent* half of the legacy verify ritual. The
-*mechanical* half — file-presence checks, GitHub configuration, branch-protection status — is a
-separate, dumb `npx readev-tools verify` CLI verb; this skill never runs those checks.
+**Boundary:** mechanical checks belong to a separate command, `npx readev-tools verify`. It reports
+whether the installed files, skills, `core/` files and `.rea/` directories are present, whether the
+shims are intact, and whether a CI workflow exists. This skill never runs that command; Step 2 looks
+at shims and skills only to find drift that needs a fix.
 
 ## Step 0 — Choose the run mode
 
@@ -71,8 +72,7 @@ concern — by definition it belongs to the human, untouched.
 ## Step 3 — Scan: rules (stale / conflicting)
 
 Read the project's rules file (`AGENTS.md`) together with `.rea/knowledge/` and `.rea/decisions/`.
-This job salvages the one intelligent check the legacy verify ritual used to run over its old
-`lessons.md`, retargeted at the current memory store:
+Look for:
 
 - **A memory note that is actually an architecture rule** — its wording starts with something like
   "never import…", "always put…", "X must live in…", "X cannot call…". A note like this is a
@@ -91,7 +91,7 @@ decided by the human at Step 6.
 
 List `.rea/decisions/` and each `.rea/plans/` directory and look for two entries sharing the same
 leading `NNNN` but different slugs — a normal, non-error side effect of parallel work landing at
-the same time (`core/rea-schema.md`'s Numbering section, G6a). If none exist, skip this job
+the same time (`core/rea-schema.md`'s Numbering section). If none exist, skip this job
 silently — most runs have nothing to report here. If duplicates exist, propose renumbering the
 newer of the pair to the next unused number and repointing every wikilink that names its old path.
 
@@ -160,5 +160,6 @@ Report what actually changed, file by file, once the approved fixes are applied.
   at all, and a full run only applies what was approved.
 - **Numbering fixes are cosmetic housekeeping, not a correctness fix.** Skip Step 4 silently when
   there is nothing to renumber; never treat a duplicate `NNNN-` as data loss.
-- **Out of scope: mechanical checks.** File-presence, GitHub configuration, and branch-protection
-  status are the dumb `npx readev-tools verify` CLI verb — this skill never runs those checks.
+- **Out of scope: mechanical checks.** Whether the installed files are present, the shims are intact
+  and a CI workflow exists is reported by `npx readev-tools verify` — this skill never runs that
+  command.

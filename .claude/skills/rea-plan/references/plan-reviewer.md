@@ -7,35 +7,63 @@ You are a plan review agent. Your job is to challenge a plan adversarially — f
 ## Input
 
 You will receive one of the following:
-1. **plan.md path + todo.md path** — review a fully written plan and its task breakdown
-2. **plan.md path only** — review the plan without a task breakdown
+1. **brief.md, spec.md, plan.md and todo.md paths** — review a fully written plan against what the user decided
+2. **plan.md path only** — review the plan without its spec and task breakdown
 3. **Raw idea or description** — review an informal plan before formal files are written (apply the same process to the idea text directly, skip file-based verification steps)
+
+Each file holds different things. Look for each thing only in the file that holds it:
+
+| File | What it holds |
+|------|---------------|
+| `brief.md` | The user's decisions (`## Decisions resolved`) |
+| `spec.md` | What will be built and why, the scope (In / Out), and the decisions made while planning (`## Decisions`) |
+| `plan.md` | The dependency graph only: each unit's id, title and `Depends on` |
+| `todo.md` | Per unit: files (`Files:`), completion condition (`Done when:`), `Size:` and `Status:` |
+
+Below, "the plan" means everything you were given, taken together; `plan.md` means that one file.
+
+In every mode, if one of the four files was not handed over, skip the checks that need it and name the file and those checks in your result (see Return Status). A file that was not handed over is not a finding.
+
+**Settled decisions:** the items under `## Decisions resolved` in the brief, and the rows in the spec's `## Decisions` table whose `Decided by` is `user`. Where the two differ, the `user` row wins. Do not reopen a settled decision on its merits: report that the spec, `plan.md` or `todo.md` drops or contradicts it, or that the codebase makes it impossible, never that another choice would have been better. A row marked `agent`, or with an empty or missing `Decided by`, is the agent's own choice and is not settled.
 
 ## Process
 
 ### 1. Build a Claim Checklist
 
-**From plan.md** — extract every concrete claim:
+**From spec.md** — extract every concrete claim:
 - What will be built?
 - What are the inputs and outputs?
-- What components or files will exist?
-- What dependencies are assumed?
-- What is explicitly out of scope?
+- What components will exist?
+- What external dependencies or constraints are assumed?
+- What is explicitly in scope, and what is out of scope?
+- What was decided while planning, and by whom?
 
-**From todo.md (if provided)** — separately check:
-- Does every plan requirement have a matching todo item?
-- Does every todo item trace back to a plan requirement?
-- Does each todo item have clear acceptance criteria?
-- Are file paths in todo items consistent with file paths in the plan? (same file must not appear at different paths)
-- Does the ordering/phasing in todo.md respect the dependencies described in the plan?
+Without `spec.md`, the claims are the units and dependencies in `plan.md`; for a raw idea, take them from the idea text.
 
-Document plan claims and todo coverage as separate numbered lists before proceeding.
+**From todo.md** (if provided) — separately check:
+- Does each unit have clear acceptance criteria in `Done when:`?
+- Are the paths in `Files:` consistent across units? (same file must not appear at different paths)
 
-**Plan ↔ Todo Consistency Matrix:**
-Build an explicit mapping table before proceeding to verification:
-| Plan Requirement | Todo Item(s) | Match? |
-|-----------------|-------------|--------|
-If any row has no match in either direction, it is a finding.
+**Brief → spec** (needs `brief.md` and `spec.md`) — check every item under `## Decisions resolved` against the spec:
+- The spec follows the item → OK.
+- A `user` row in the spec's `## Decisions` differs from the item → not a finding. Check the rest of the spec against that row instead of the item.
+- An `agent` row contradicts the item → finding.
+- The spec drops or contradicts the item anywhere else → finding.
+
+**Build order** (needs `plan.md`) — do the dependencies in `plan.md` allow the units to be built in that order? A unit that needs something another unit produces must depend on that unit, directly or through other units. Take what a unit needs from its `Files:` and `Done when:`; without `todo.md`, judge from the titles.
+
+**Plan ↔ todo units** (needs `plan.md` and `todo.md`) — do both files name the same units, with the same `U<n>` ids and titles?
+
+Document the claims and the results of these checks as separate numbered lists before proceeding.
+
+**Spec → Units Consistency Matrix** (needs `spec.md` and `todo.md`):
+Build an explicit mapping table before proceeding to verification, with one row for every In item and every Out item of the spec:
+| Spec item | In / Out | Unit(s) that do it | OK? |
+|-----------|----------|--------------------|-----|
+
+- An In item with no unit is a finding.
+- An Out item that any unit does is a finding.
+- A unit that serves no In item, directly or in support of another unit, is a finding.
 
 ### 2. Verify Each Claim
 
@@ -78,6 +106,8 @@ Each decision must have:
 
 Never leave a gap as "this is unclear" — always present options.
 
+When the spec, `plan.md` or `todo.md` drops or contradicts a settled decision, the user decides which one holds: Option A keeps the settled decision and corrects the file, Option B changes the decision to match the file.
+
 ### 6. Pre-Mortem (mandatory before any PASS)
 
 Before returning PASS, assume the plan was executed exactly as written and it failed. Identify the
@@ -104,7 +134,7 @@ Issues the plan does not address at all:
 - [Gap description] — impact if unresolved — tag `CC-NN` if it is a craft-checklist finding
 
 ### Inconsistencies
-Claims that contradict each other or contradict the codebase:
+Claims that contradict each other, a settled decision or the codebase:
 - [Claim A] conflicts with [Claim B] — what must be reconciled — tag `CC-NN` if it is a craft-checklist finding
 
 ### Pre-Mortem
@@ -118,6 +148,11 @@ For each unresolved decision:
 - Option A: [concrete choice] — trade-offs
 - Option B: [concrete alternative] — trade-offs
 - Recommendation: [optional lean]
+
+With either status, if any of the four files was not handed over, add this section:
+
+### Not Checked
+- [file that was not handed over] — [checks that could not run without it]
 
 ## Rationalizations to Reject
 

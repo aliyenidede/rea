@@ -256,14 +256,15 @@ test('cli(["setup", "."]) with setup.js absent prints the graceful stub and retu
   });
 });
 
-test('cli(["setup", "-full"]) rejects the mistyped single-dash flag and shows the /rea-init --full hint', () => {
+test('cli(["setup", "-full"]) rejects the mistyped single-dash flag and says --full has no replacement', () => {
   const { result, out, err } = captureConsole(() =>
     cliModule.cli(['setup', '-full'])
   );
   assert.notEqual(result, 0);
   const combined = `${out}\n${err}`;
   assert.match(combined, /usage/i);
-  assert.match(combined, /rea-init --full/, 'the -full/--full-specific hint must be shown');
+  assert.match(combined, /'--full' was removed/, 'the -full/--full-specific hint must be shown');
+  assert.doesNotMatch(combined, /rea-init --full/, '/rea-init --full no longer exists');
 });
 
 test('cli(["setup", "--bogus"]) rejects an unrecognized long flag WITHOUT the --full-specific hint', () => {
@@ -275,7 +276,7 @@ test('cli(["setup", "--bogus"]) rejects an unrecognized long flag WITHOUT the --
   assert.match(combined, /usage/i);
   assert.doesNotMatch(
     combined,
-    /rea-init --full/,
+    /'--full' was removed/,
     'the --full hint must only ever fire for the --full/-full token, never for an arbitrary unknown flag'
   );
 });
@@ -284,7 +285,7 @@ test('cli(["setup", "/tmp/x", "--full"]) is rejected — --full was removed from
   // --full used to be silently accepted (KNOWN_FLAGS) and dispatched through
   // to setup.run({full: true}). Now it must be rejected by the same
   // findUnknownOption path as any other unrecognized flag, plus the
-  // one-line /rea-init --full hint (this exact token), and — critically —
+  // one-line '--full' hint (this exact token), and — critically —
   // the real orchestrator must never be reached. Proven the same way the old
   // dispatch test proved the opposite: a stub run() that records to a
   // call-log file must never be invoked.
@@ -312,7 +313,8 @@ test('cli(["setup", "/tmp/x", "--full"]) is rejected — --full was removed from
         assert.notEqual(result, 0, "'setup --full' must now be rejected, not dispatched");
         const combined = `${out}\n${err}`;
         assert.match(combined, /usage/i);
-        assert.match(combined, /rea-init --full/);
+        assert.match(combined, /'--full' was removed/);
+        assert.doesNotMatch(combined, /rea-init --full/);
         assert.equal(
           fs.existsSync(callLogPath),
           false,
@@ -429,6 +431,21 @@ test('cli(["setup", "/tmp/x"]) turns an error thrown by run() into a one-line me
       assert.equal(result, 1);
       assert.match(err, /readev-tools setup: Manifest at \/x is not valid JSON: boom/);
       assert.equal(err.trim().split('\n').length, 1, 'one line, no stack trace');
+    }
+  );
+});
+
+test('cli(["setup", "/tmp/x"]) exits 1 with the --tools request on stderr when run() finds no target to install', () => {
+  withTempSetup(
+    "'use strict';\nmodule.exports = { run() { throw new Error('No AI coding tool detected. Pass --tools=claude, --tools=agents or --tools=claude,agents.'); } };\n",
+    () => {
+      const { result, out, err } = captureConsole(() => cliModule.cli(['setup', '/tmp/x']));
+      assert.equal(result, 1);
+      assert.equal(
+        err,
+        'readev-tools setup: No AI coding tool detected. Pass --tools=claude, --tools=agents or --tools=claude,agents.'
+      );
+      assert.equal(out, '', 'no setup report after a refused run');
     }
   );
 });
