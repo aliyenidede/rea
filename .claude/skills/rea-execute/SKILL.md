@@ -144,6 +144,11 @@ part in the implementation: give it `references/<file>.md` as its instructions. 
 subagent feature, follow the reviewer prompts yourself — and tell the user once per run that review
 fell back to inline self-review, which is weaker.
 
+Give each reviewer its own instructions and output format in its own task. If your tool has a context
+shared by several subagents, put only the diff scope and the units' text there: a role in the shared
+context makes every reviewer do the same review. When a report comes back in another reviewer's
+format, the review you asked for did not run; run it again.
+
 Diff scope for every reviewer: the explicit commit range `<pre-batch-sha>..HEAD`, plus the union
 of the batch's units' `Files:` lists. This is deterministic and safe to hand to a reviewer with no
 memory of the implementation session.
